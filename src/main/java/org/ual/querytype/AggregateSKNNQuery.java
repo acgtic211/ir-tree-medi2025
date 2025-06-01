@@ -3,6 +3,8 @@ package org.ual.querytype;
 import org.ual.algorithm.aggregator.IAggregator;
 import org.ual.query.Query;
 import org.ual.query.QueryResult;
+import org.ual.spatialindex.spatialindex.Cost;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -102,9 +104,9 @@ public class AggregateSKNNQuery extends Query {
 
         @Override
         public int compareTo(Result other) {
-            if (this.aggregateCost.totalCost < other.aggregateCost.totalCost)
+            if (this.aggregateCost.getCombinedCost() < other.aggregateCost.getCombinedCost())
                 return -1;
-            else if (this.aggregateCost.totalCost > other.aggregateCost.totalCost)
+            else if (this.aggregateCost.getCombinedCost() > other.aggregateCost.getCombinedCost())
                 return 1;
             else {
                 if (this.id < other.id)

@@ -1,6 +1,6 @@
 package org.ual.algorithm.aggregator;
 
-import org.ual.querytype.Cost;
+import org.ual.spatialindex.spatialindex.Cost;
 
 import java.util.List;
 
@@ -17,10 +17,10 @@ public class MaxAggregator implements IAggregator {
         double maxTotal = -1;
         Cost max = null;
         for (int i = 0; i < values.size(); i++) {
-            if (maxTotal < values.get(i).totalCost * weights.get(i)) {
-                max = new Cost(values.get(i).irCost * weights.get(i),
-                        values.get(i).spatialCost * weights.get(i),
-                        values.get(i).totalCost * weights.get(i));
+            if (maxTotal < values.get(i).getCombinedCost() * weights.get(i)) {
+                max = new Cost(values.get(i).getIrCost() * weights.get(i),
+                        values.get(i).getSpatialCost() * weights.get(i),
+                        values.get(i).getCombinedCost() * weights.get(i));
             }
         }
         return max;
@@ -43,8 +43,8 @@ public class MaxAggregator implements IAggregator {
 
     @Override
     public void accumulate(Cost value, Double weight) {
-        if (maximum.totalCost < value.totalCost * weight)
-            maximum = new Cost(value.irCost * weight, value.spatialCost * weight, value.totalCost * weight);
+        if (maximum.getCombinedCost() < value.getCombinedCost() * weight)
+            maximum = new Cost(value.getIrCost() * weight, value.getSpatialCost() * weight, value.getCombinedCost() * weight);
     }
 
     @Override

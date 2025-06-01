@@ -760,7 +760,7 @@ public abstract class BaseRTree implements ISpatialIndex {
         }
 
         // Use initial capacity hint and explicit comparator for better performance
-        PriorityQueue<NNEntry> queue = new PriorityQueue<>(100, Comparator.comparingDouble(e -> e.minDistance));
+        PriorityQueue<NNEntry> queue = new PriorityQueue<>(100, Comparator.comparingDouble(NNEntry::getSpatialCost));
 
         // Read the root node
         BaseNode rootNode = readNode(rootID);
@@ -772,9 +772,9 @@ public abstract class BaseRTree implements ISpatialIndex {
         while (!queue.isEmpty()) {
             NNEntry current = queue.poll();
 
-            if (current.node instanceof BaseNode) {
+            if (current.entry instanceof BaseNode) {
                 // Process internal node
-                BaseNode node = (BaseNode) current.node;
+                BaseNode node = (BaseNode) current.entry;
                 visitor.visitNode(node);
 
                 // Process each child of the node
@@ -796,15 +796,15 @@ public abstract class BaseRTree implements ISpatialIndex {
                 }
             } else {
                 // Early termination - we've found k results and current distance exceeds kth distance
-                if (resultsFound >= k && current.minDistance > kthDistance) {
+                if (resultsFound >= k && current.getSpatialCost() > kthDistance) {
                     break;
                 }
 
                 // Process data entry
-                visitor.visitData((IData) current.node);
+                visitor.visitData((IData) current.entry);
                 stats.queryResults++;
                 resultsFound++;
-                kthDistance = current.minDistance;
+                kthDistance = current.getSpatialCost();
             }
         }
     }

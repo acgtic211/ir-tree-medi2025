@@ -1,6 +1,6 @@
 package org.ual.algorithm.aggregator;
 
-import org.ual.querytype.Cost;
+import org.ual.spatialindex.spatialindex.Cost;
 
 import java.util.List;
 
@@ -20,9 +20,9 @@ public class SumAggregator implements IAggregator {
         double spatialSum = 0;
         double irSum = 0;
         for (int i = 0; i < values.size(); i++) {
-            totalSum += values.get(i).totalCost * weights.get(i);
-            spatialSum += values.get(i).spatialCost * weights.get(i);
-            irSum += values.get(i).irCost * weights.get(i);
+            totalSum += values.get(i).getCombinedCost() * weights.get(i);
+            spatialSum += values.get(i).getSpatialCost() * weights.get(i);
+            irSum += values.get(i).getIrCost() * weights.get(i);
         }
         return new Cost(irSum, spatialSum, totalSum);
     }
@@ -34,7 +34,7 @@ public class SumAggregator implements IAggregator {
 
     @Override
     public Cost getAggregateValue(Cost value, int m) {
-        return new Cost(m * value.irCost, m * value.spatialCost, m * value.totalCost);
+        return new Cost(m * value.getIrCost(), m * value.getSpatialCost(), m * value.getCombinedCost());
     }
 
     @Override
@@ -46,9 +46,9 @@ public class SumAggregator implements IAggregator {
 
     @Override
     public void accumulate(Cost value, Double weight) {
-        totalSum += value.totalCost * weight;
-        spatialSum += value.spatialCost * weight;
-        irSum += value.irCost * weight;
+        totalSum += value.getCombinedCost() * weight;
+        spatialSum += value.getSpatialCost() * weight;
+        irSum += value.getIrCost() * weight;
     }
 
     @Override

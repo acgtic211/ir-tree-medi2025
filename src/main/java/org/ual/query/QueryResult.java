@@ -1,7 +1,5 @@
 package org.ual.query;
 
-import org.ual.querytype.Cost;
-
 public abstract class QueryResult /*implements Comparable<QueryResult>*/ {
     public int id;
     //public double cost;

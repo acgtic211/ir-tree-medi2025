@@ -20,9 +20,9 @@ public class QueryResultWriter {
         for (AggregateSKNNQuery.Result result : results) {
             // Fix for NullPointer Reference
             if (result.queryIds != null) {
-                stringBuilder.append(String.format("ID: %d COST: %.3f QRY_IDs: %s\n", result.id, result.aggregateCost.totalCost, result.queryIds));
+                stringBuilder.append(String.format("ID: %d COST: %.3f QRY_IDs: %s\n", result.id, result.aggregateCost.getCombinedCost(), result.queryIds));
             } else {
-                stringBuilder.append(String.format("ID: %d COST: %.3f\n", result.id, result.aggregateCost.totalCost));
+                stringBuilder.append(String.format("ID: %d COST: %.3f\n", result.id, result.aggregateCost.getCombinedCost()));
             }
         }
         queryCount++;

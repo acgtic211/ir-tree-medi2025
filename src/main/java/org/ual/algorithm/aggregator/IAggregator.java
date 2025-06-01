@@ -1,6 +1,6 @@
 package org.ual.algorithm.aggregator;
 
-import org.ual.querytype.Cost;
+import org.ual.spatialindex.spatialindex.Cost;
 
 import java.util.List;
 

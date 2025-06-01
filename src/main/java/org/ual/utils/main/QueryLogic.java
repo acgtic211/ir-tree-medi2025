@@ -10,10 +10,6 @@ import org.ual.querytype.SKNNQuery;
 //import org.ual.querytype.knn.TopkKnnQuery;
 import org.ual.spatialindex.parameters.DatasetParameters;
 import org.ual.spatialindex.spatialindex.ISpatioTextualIndex;
-import org.ual.spatiotextualindex.cdirtree.CDIRTree;
-import org.ual.spatiotextualindex.cirtree.CIRTree;
-import org.ual.spatiotextualindex.dirtree.DIRTree;
-import org.ual.spatiotextualindex.irtree.IRTree;
 import org.ual.utils.ResultQueryTotal;
 import org.ual.utils.io.QueryResultWriter;
 import org.ual.utils.stats.QueryStats;
@@ -220,7 +216,7 @@ public class QueryLogic {
 
         long endTime = System.nanoTime();    // End time
         double totalTime = (endTime - startTime) / 1_000_000.0;    // Total time
-        logger.info("All aggregate queries done in {}%.3f ms", totalTime);
+        logger.info("All aggregate queries done in {} ms", totalTime);
 
 //        memTimes.add(totalTime);
 //
@@ -329,9 +325,9 @@ public class QueryLogic {
                     resultWriter.writeLineSeparator();
                 }
 
-                totalCost += results.get(0).aggregateCost.totalCost;
-                spatialCost += results.get(0).aggregateCost.spatialCost;
-                irCost += results.get(0).aggregateCost.irCost;
+                totalCost += results.get(0).aggregateCost.getCombinedCost();
+                spatialCost += results.get(0).aggregateCost.getSpatialCost();
+                irCost += results.get(0).aggregateCost.getIrCost();
             }
 
             //resultData.add(statsData);
@@ -351,9 +347,9 @@ public class QueryLogic {
                     List<AggregateSKNNQuery.Result> results;
                     results = tree.sgnnk(IndexLogic.invertedFile, q, topk);
 
-                    totalCost += results.get(0).aggregateCost.totalCost;
-                    spatialCost += results.get(0).aggregateCost.spatialCost;
-                    irCost += results.get(0).aggregateCost.irCost;
+                    totalCost += results.get(0).aggregateCost.getCombinedCost();
+                    spatialCost += results.get(0).aggregateCost.getSpatialCost();
+                    irCost += results.get(0).aggregateCost.getIrCost();
 
                     if(writeQueriesToDisk)
                         resultWriter.writeAggregateSKNNResult(results);
@@ -362,9 +358,9 @@ public class QueryLogic {
                     List<AggregateSKNNQuery.Result> results;
                     results = tree.sgnnkBaseline(IndexLogic.invertedFile, q, topk);
 
-                    totalCost += results.get(0).aggregateCost.totalCost;
-                    spatialCost += results.get(0).aggregateCost.spatialCost;
-                    irCost += results.get(0).aggregateCost.irCost;
+                    totalCost += results.get(0).aggregateCost.getCombinedCost();
+                    spatialCost += results.get(0).aggregateCost.getSpatialCost();
+                    irCost += results.get(0).aggregateCost.getIrCost();
 
                     if(writeQueriesToDisk)
                         resultWriter.writeAggregateSKNNResult(results);
@@ -392,9 +388,9 @@ public class QueryLogic {
                             resultWriter.writeAggregateSKNNResult(results);
                         //writer.writeSGNNKResult(results);
 
-                        totalCost += results.get(0).aggregateCost.totalCost;
-                        spatialCost += results.get(0).aggregateCost.spatialCost;
-                        irCost += results.get(0).aggregateCost.irCost;
+                        totalCost += results.get(0).aggregateCost.getCombinedCost();
+                        spatialCost += results.get(0).aggregateCost.getSpatialCost();
+                        irCost += results.get(0).aggregateCost.getIrCost();
 
                         q.subGroupSize++; // This will cause an index out of bound in type 3 query if not reset
                     }
