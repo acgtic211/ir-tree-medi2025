@@ -7,7 +7,7 @@ import org.ual.spatialindex.spatialindex.Point;
 import java.util.List;
 
 public class SKNNQuery extends Query {
-    public Query query;
+    //public Query query;
 
     public SKNNQuery(int id) {
         super(id);
@@ -21,10 +21,14 @@ public class SKNNQuery extends Query {
         super(id, location, keywords);
     }
 
-    // GNNKQuery
-    public void setKNNKQuery(Query query) {
-        this.query = query;
+    public SKNNQuery(Query query) {
+        super(query);
     }
+
+    // GNNKQuery
+//    public void setKNNKQuery(Query query) {
+//        this.query = query;
+//    }
 
 
     @Override

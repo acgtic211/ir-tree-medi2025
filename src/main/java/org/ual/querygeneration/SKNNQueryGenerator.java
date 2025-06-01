@@ -41,8 +41,9 @@ public class SKNNQueryGenerator extends QueryGenerator {
 //            query.keywords.add(1);
             //System.out.println("Query: " + query.toString());
 
-            SKNNQuery bkQuery = new SKNNQuery(queryId);
-            bkQuery.setKNNKQuery(query);
+//            SKNNQuery bkQuery = new SKNNQuery(queryId);
+//            bkQuery.setKNNKQuery(query);
+            SKNNQuery bkQuery = new SKNNQuery(query);
             bkQueries.add(bkQuery);
         }
 
@@ -74,8 +75,9 @@ public class SKNNQueryGenerator extends QueryGenerator {
 //            query.keywords.clear();
 //            query.keywords.add(1);
 
-            SKNNQuery tkQuery = new SKNNQuery(queryId);
-            tkQuery.setKNNKQuery(query);
+//            SKNNQuery tkQuery = new SKNNQuery(queryId);
+//            tkQuery.setKNNKQuery(query);
+            SKNNQuery tkQuery = new SKNNQuery(query);
             tkQueries.add(tkQuery);
         }
 
@@ -103,8 +105,9 @@ public class SKNNQueryGenerator extends QueryGenerator {
             Query query = createTopKQuery(queryId, numberOfKeywords, keywordSpaceMiddle, keywordSpaceSpan, centroidLatitude,
                     centroidLongitude, latitudeSpan, longitudeSpan, parameters.topkWords);
 
-            SKNNQuery brQuery = new SKNNQuery(queryId);
-            brQuery.setKNNKQuery(query);
+//            SKNNQuery brQuery = new SKNNQuery(queryId);
+//            brQuery.setKNNKQuery(query);
+            SKNNQuery brQuery = new SKNNQuery(query);
             brQueries.add(brQuery);
         }
 

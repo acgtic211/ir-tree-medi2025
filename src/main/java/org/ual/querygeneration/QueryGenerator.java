@@ -74,6 +74,32 @@ public class QueryGenerator {
     /**
      * Generate a keyword only query, without weights
      */
+//    protected Query createTopKQuery(int queryId, int numberOfKeywords, int keywordSpaceMiddle, int keywordSpaceSpan,
+//                                           double centroidLatitude, double centroidLongitude, double latitudeSpan, double longitudeSpan, int[] topkWords) {
+//
+//        double x = (centroidLatitude - latitudeSpan / 2) + RANDOM.nextDouble() * latitudeSpan;
+//        double y = (centroidLongitude - longitudeSpan / 2) + RANDOM.nextDouble() * longitudeSpan;
+//
+//        List<Integer> keywords = new ArrayList<>();
+//
+//        for (int k = 0; k < numberOfKeywords; k++) {
+//            // Add top-k words if available
+//            if(k < topkWords.length) {
+//                keywords.add(topkWords[k]);
+//            } else {
+//                int keyword = keywordSpaceMiddle + RANDOM.nextInt(Math.abs(keywordSpaceSpan));// Avoid negative values
+//                keywords.add(keyword);
+//            }
+//            //int keyword = keywordSpaceMiddle + RANDOM.nextInt(Math.abs(keywordSpaceSpan));
+//            //System.out.println("Keyword GENERATED: " + keyword);
+//            //keywords.add(keyword);
+//        }
+//
+//        Query query = new Query(queryId, new Point(new double[]{x, y}), keywords);
+//
+//        return query;
+//    }
+
     protected Query createTopKQuery(int queryId, int numberOfKeywords, int keywordSpaceMiddle, int keywordSpaceSpan,
                                            double centroidLatitude, double centroidLongitude, double latitudeSpan, double longitudeSpan, int[] topkWords) {
 
@@ -81,6 +107,9 @@ public class QueryGenerator {
         double y = (centroidLongitude - longitudeSpan / 2) + RANDOM.nextDouble() * longitudeSpan;
 
         List<Integer> keywords = new ArrayList<>();
+        List<Double> keywordWeights = new ArrayList<>();
+
+        double weightTotal = 0.0;
 
         for (int k = 0; k < numberOfKeywords; k++) {
             // Add top-k words if available
@@ -90,12 +119,18 @@ public class QueryGenerator {
                 int keyword = keywordSpaceMiddle + RANDOM.nextInt(Math.abs(keywordSpaceSpan));// Avoid negative values
                 keywords.add(keyword);
             }
-            //int keyword = keywordSpaceMiddle + RANDOM.nextInt(Math.abs(keywordSpaceSpan));
-            //System.out.println("Keyword GENERATED: " + keyword);
-            //keywords.add(keyword);
+
+            double keywordWeight = 0.5 + RANDOM.nextDouble() / 2;
+            weightTotal += keywordWeight;
+            keywordWeights.add(keywordWeight);
         }
 
-        Query query = new Query(queryId, new Point(new double[]{x, y}), keywords);
+        for (int k = 0; k < keywordWeights.size(); k++) {
+            double weight = (keywordWeights.get(k) / weightTotal);
+            keywordWeights.set(k, weight);
+        }
+
+        Query query = new Query(queryId, new Point(new double[]{x, y}), keywords, keywordWeights);
 
         return query;
     }
