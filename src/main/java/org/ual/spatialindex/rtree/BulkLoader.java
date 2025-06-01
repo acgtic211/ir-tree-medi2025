@@ -1,44 +1,61 @@
 package org.ual.spatialindex.rtree;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.ual.spatialindex.rtreebase.BaseIndex;
+import org.ual.spatialindex.rtreebase.BaseLeaf;
+import org.ual.spatialindex.rtreebase.BaseNode;
+import org.ual.spatialindex.rtreebase.BaseRTree;
 import org.ual.spatialindex.spatialindex.NodeData;
 import org.ual.spatialindex.spatialindex.Region;
+import org.ual.utils.main.StatisticsLogic;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
 
 public class BulkLoader {
+    private static final Logger logger = LogManager.getLogger(BulkLoader.class);
 
-    public void bulkLoadUsingSTR(RTree rTree, ArrayList<RTree.Data> spatialData, int index, int leaf){
-        if(spatialData.isEmpty())
+    public void bulkLoadUsingSTR(RTree rTree, ArrayList<BaseRTree.Data> spatialData, int index, int leaf) {
+        if (spatialData.isEmpty())
             throw new IllegalArgumentException("BulkLoadUsingSTR: spatialData cannot be empty");
 
+        StatisticsLogic.startTimeMeasurement();
         // Read the root node and delete it.
-        Node n = rTree.readNode(rTree.rootID);
+        BaseNode n = rTree.readNode(rTree.getRootIdentifier());
         rTree.deleteNode(n);
+        StatisticsLogic.stopTimeMeasurement();
+        logger.info("STR First read: {}  ms", StatisticsLogic.getElapsedTimeMillis());
 
         // Initialize the first sorter.
         ExternalSorter firstSorter = new ExternalSorter();
 
-        // Insert all data entries into de first sorter (root)
-        for(RTree.Data data : spatialData) {
-            firstSorter.insert(new Record(data.shape, data.id, data.data, 0));
+        StatisticsLogic.startTimeMeasurement();
+        // Insert all data entries into the first sorter (root)
+        for (BaseRTree.Data data : spatialData) {
+            firstSorter.insert(new Record((Region) data.getShape(), data.getIdentifier(), data.getData(), 0));
         }
         // Sort the first sorter.
         firstSorter.sort();
+        StatisticsLogic.stopTimeMeasurement();
+        logger.info("STR insert and sort records: {}  ms", StatisticsLogic.getElapsedTimeMillis());
 
         // Update the statistics.
-        rTree.stats.data = firstSorter.getTotalEntries();
+        rTree.setDataCount(firstSorter.getTotalEntries());
 
         // Create the rest of the levels (leafs).
         int level = 0;
 
         // The first level is a leaf level.
         while (true) {
-            rTree.stats.nodesInLevel.add(0);
+            rTree.addNodeCountForLevel(0);
 
             // Create a new sorter for the next level.
             ExternalSorter secondSorter = new ExternalSorter();
+
             // Create the next level.
             createLevel(rTree, firstSorter, 0, leaf, index, level++, secondSorter);
+
             // Overwrite the first sorter with the second sorter.
             firstSorter = secondSorter;
 
@@ -51,63 +68,64 @@ public class BulkLoader {
         }
 
         // Update the statistics with the tree height.
-        rTree.stats.treeHeight = level;
+        rTree.setTreeHeight(level);
     }
 
 
     protected void createLevel(RTree rTree, ExternalSorter firstSorter, int dimension, int leaf, int index, int level,
-            ExternalSorter secondSorter) {
+                               ExternalSorter secondSorter) {
         // b is set to leaf or index depending on the level.
         int b = (level == 0) ? leaf : index; // b = branching factor.
-        // P = number of nodes in this level, calculated by the total number of entries divided by the branching factor.
-        int P = (int)(Math.ceil((double)(firstSorter.getTotalEntries()) / (double)(b))); // P = number of nodes in this level.
-        // S = number of nodes in a stripe, calculated by the square root of P.
+
+        // Calculate nodes needed in this level (P) and nodes per stripe (S) in one step
+        int totalEntries = firstSorter.getTotalEntries();
+        int P = (int)(Math.ceil((double)totalEntries / (double)b)); // P = number of nodes in this level.
         int S = (int)(Math.ceil(Math.sqrt(P))); // S = number of nodes in a stripe.
 
-        // Leaf Level or Last Dimension
-        // If S is 1, the current dimension is the last dimension, or the total entries exactly fit into the nodes
-        if (S == 1 || dimension == rTree.dimension - 1 || S * b == firstSorter.getTotalEntries()) {
-            ArrayList<Record> nodeRecords = new ArrayList<>();
+        // Leaf Level or Last Dimension - process directly in these cases:
+        // - If S is 1 (single stripe needed)
+        // - Current dimension is the last dimension
+        // - Entries perfectly fit into nodes
+        if (S == 1 || dimension == rTree.getDimension() - 1 || S * b == totalEntries) {
+            ArrayList<Record> nodeRecords = new ArrayList<>(b); // Pre-allocate for better performance
             Record record;
 
-            // Iterate over all records in the first sorter, adding them to the node records.
+            // Process records in batches of size b
             while (true) {
-                // Get the next record.
                 record = firstSorter.getNextRecord();
                 if (record == null)
                     break;
 
-                // Add the record to the node records.
                 nodeRecords.add(record);
 
-                // If the node size is equal to the branching factor, then create a new node.
+                // When we have b records, create a node
                 if (nodeRecords.size() == b) {
-                    Node node = createNode(rTree, nodeRecords, level);
+                    BaseNode node = createNode(rTree, nodeRecords, level);
                     nodeRecords.clear();
                     rTree.writeNode(node);
-                    secondSorter.insert(new Record(node.nodeMBR, node.identifier,null, 0));
-                    rTree.rootID = node.identifier;
-                    // special case when the root has exactly index entries.
+                    secondSorter.insert(new Record(node.getMBR(), node.getIdentifier(), null, 0));
+                    rTree.setRootIdentifier(node.getIdentifier());
                 }
             }
 
-            // If there are any remaining records, then create a new node.
-            if (! nodeRecords.isEmpty()) {
-                Node node = createNode(rTree, nodeRecords, level);
+            // Handle any remaining records
+            if (!nodeRecords.isEmpty()) {
+                BaseNode node = createNode(rTree, nodeRecords, level);
                 rTree.writeNode(node);
-                secondSorter.insert(new Record(node.nodeMBR, node.identifier, null, 0));
-                rTree.rootID = node.identifier;
+                secondSorter.insert(new Record(node.getMBR(), node.getIdentifier(), null, 0));
+                rTree.setRootIdentifier(node.getIdentifier());
             }
         } else {
-            // If the conditions for direct processing are not met, create levels recursively. (not root or leaf)
+            // Process records in stripes for higher dimensions
             boolean more = true;
 
-            while(more) {
-                Record record;
+            while (more) {
                 ExternalSorter thirdSorter = new ExternalSorter();
+                Record record;
+                int count = 0;
 
-                // Create the stripes.
-                for (int i = 0; i < S * b; ++i) {
+                // Fill the third sorter with a stripe of records
+                while (count < S * b) {
                     record = firstSorter.getNextRecord();
                     if (record == null) {
                         more = false;
@@ -116,29 +134,36 @@ public class BulkLoader {
 
                     record.sortingDimension = dimension + 1;
                     thirdSorter.insert(record);
+                    count++;
                 }
-                thirdSorter.sort();
-                createLevel(rTree, thirdSorter, dimension + 1, leaf, index, level, secondSorter);
+
+                // Only sort and process if we have records
+                if (count > 0) {
+                    thirdSorter.sort();
+                    createLevel(rTree, thirdSorter, dimension + 1, leaf, index, level, secondSorter);
+                }
             }
         }
     }
 
 
-    protected Node createNode(RTree rTree, ArrayList<Record> records, int level) {
-        Node node;
+    protected BaseNode createNode(RTree rTree, ArrayList<Record> records, int level) {
+        // Create the appropriate node type based on level
+        BaseNode node = (level == 0)
+            ? new BaseLeaf(rTree, -1)
+            : new BaseIndex(rTree, -1, level);
 
-        // Create a leaf or an index node.
-        if (level == 0)
-            node = new Leaf(rTree, -1);
-        else
-            node = new Index(rTree, -1, level);
+        // Pre-calculate the number of records for potentially better memory allocation
+        int recordCount = records.size();
 
-        // Insert all records into the node.
-        for (Record record : records) {
+        // Insert all records into the node - avoid iterator creation if possible
+        for (int i = 0; i < recordCount; i++) {
+            Record record = records.get(i);
             node.insertEntry(record.nodeData, record.region, record.id);
         }
 
-        records.clear();  // clear the records vector.
+        // Clear the records collection to free memory
+        records.clear();
 
         return node;
     }
@@ -146,28 +171,30 @@ public class BulkLoader {
 
     protected class ExternalSorter {
         private boolean insertionPhase;
-        private LinkedList<Record> sortedRecords = new LinkedList<>();
-        private ArrayList<Record> buffer = new ArrayList<>();//vector<Record>
+        private final ArrayList<Record> buffer;
         private int totalEntries;
-        private int stI;
+        private int currentIndex;
 
         public ExternalSorter() {
             this.insertionPhase = true;
+            this.buffer = new ArrayList<>();
             this.totalEntries = 0;
-            this.stI = 0;
+            this.currentIndex = 0;
         }
 
         public void insert(Record record) {
-            if (insertionPhase == false)
+            if (!insertionPhase) {
                 throw new IllegalStateException("ExternalSorter::insert: Input has already been sorted.");
+            }
 
-            buffer.add(record); // add the record to the buffer.
-            ++totalEntries; // increment the total number of entries.
+            buffer.add(record);
+            totalEntries++;
         }
 
         public void sort() {
-            if (insertionPhase == false)
+            if (!insertionPhase) {
                 throw new IllegalStateException("ExternalSorter.sort: Input has already been sorted.");
+            }
 
             // The data fits in main memory. No need to store to disk.
             Collections.sort(buffer);
@@ -175,24 +202,19 @@ public class BulkLoader {
         }
 
         public Record getNextRecord() {
-            if (insertionPhase == true)
+            if (insertionPhase) {
                 throw new IllegalStateException("ExternalSorter.getNextRecord: Input has not been sorted yet.");
-
-            Record ret;
-
-            if (sortedRecords.peek() == null) {
-                if (stI < buffer.size()) {
-                    ret = buffer.get(stI);
-                    buffer.set(stI, null);
-                    ++stI;
-                } else {
-                    ret = null;
-                }
-            } else {
-                ret = sortedRecords.poll();
             }
 
-            return ret;
+            if (currentIndex >= buffer.size()) {
+                return null;
+            }
+
+            Record record = buffer.get(currentIndex);
+            // Setting to null helps with garbage collection for large datasets
+            buffer.set(currentIndex, null);
+            currentIndex++;
+            return record;
         }
 
         public int getTotalEntries() {
@@ -203,29 +225,29 @@ public class BulkLoader {
 
     protected class Record implements Comparable<Record> {
         public Region region;
-        public int id; //id_type
-        public int length;
+        public int id;
         public NodeData nodeData;
-        public int sortingDimension; //sorting dimension (m_s)
-
+        public int sortingDimension;
+        // length field was unused so it's been removed
 
         public Record(Region region, int id, NodeData nodeData, int sortingDimension) {
             this.region = region;
             this.id = id;
-            this.nodeData = nodeData; //pointer to data!
+            this.nodeData = nodeData;
             this.sortingDimension = sortingDimension;
         }
 
         @Override
-        public int compareTo(Record record) {
-            if (sortingDimension != record.sortingDimension)
-                throw new IllegalStateException("ExternalSorter::Record::compareTo: Incompatible sorting dimensions.");
+        public int compareTo(Record other) {
+            if (sortingDimension != other.sortingDimension) {
+                throw new IllegalStateException("Record comparison requires matching sorting dimensions");
+            }
 
-            if (region.high[sortingDimension] + region.low[sortingDimension] < record.region.high[sortingDimension] + record.region.low[sortingDimension])
-                return -1;
-            else if (region.high[sortingDimension] + region.low[sortingDimension] > record.region.high[sortingDimension] + record.region.low[sortingDimension])
-                return 1;
-            return 0;
+            // Calculate centers once instead of repeating the calculation
+            double thisCenter = region.low[sortingDimension] + region.high[sortingDimension];
+            double otherCenter = other.region.low[sortingDimension] + other.region.high[sortingDimension];
+
+            return Double.compare(thisCenter, otherCenter);
         }
     }
 }

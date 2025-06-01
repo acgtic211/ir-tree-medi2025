@@ -2,1349 +2,812 @@ package org.ual.spatialindex.rtree;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.ual.documentindex.InvertedFile;
-import org.ual.query.Query;
-//import org.ual.spatialindex.parameters.Parameters;
+import org.ual.spatialindex.rtreebase.BaseLeaf;
+import org.ual.spatialindex.rtreebase.BaseNode;
+import org.ual.spatialindex.rtreebase.BaseRTree;
 import org.ual.spatialindex.parameters.DatasetParameters;
 import org.ual.spatialindex.spatialindex.*;
-import org.ual.spatialindex.storage.IStore;
-import org.ual.spatialindex.storage.WeightEntry;
 import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.InvalidPageException;
 import org.ual.spatialindex.storagemanager.PropertySet;
 
-import java.io.*;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Stack;
+import java.util.function.Predicate;
 
-public class RTree implements ISpatialIndex {
-    public static double alphaDistribution;
-    public static int numOfClusters = 0;
-
-    DatasetParameters datasetParameters;
-    RWLock rwLock;
-    IStorageManager storageManager;
-
-    protected int rootID;
-    int headerID;
-
-    int treeVariant;
-
-    double fillFactor;
-
-    int indexCapacity;
-
-    int leafCapacity;
-
-    int nearMinimumOverlapFactor;
-    // The R*-Tree 'p' constant, for calculating nearly minimum overlap cost.
-    // [Beckmann, Kriegel, Schneider, Seeger 'The R*-tree: An efficient and
-    // Robust Access Method
-    // for Points and Rectangles, Section 4.1]
-
-    double splitDistributionFactor;
-    // The R*-Tree 'm' constant, for calculating spliting distributions.
-    // [Beckmann, Kriegel, Schneider, Seeger 'The R*-tree: An efficient and
-    // Robust Access Method
-    // for Points and Rectangles, Section 4.2]
-
-    double reinsertFactor;
-    // The R*-Tree 'p' constant, for removing entries at reinserts.
-    // [Beckmann, Kriegel, Schneider, Seeger 'The R*-tree: An efficient and
-    // Robust Access Method
-    // for Points and Rectangles, Section 4.3]
-
-    int dimension;
-
-    Region infiniteRegion;
-
-    Statistics stats;
-
-    public int numOfVisitedNodes;
-
+public class RTree extends BaseRTree {
     private static final Logger logger = LogManager.getLogger(RTree.class);
 
-    ArrayList<INodeCommand> writeNodeCommands = new ArrayList<>();
-    ArrayList<INodeCommand> readNodeCommands = new ArrayList<>();
-    ArrayList<INodeCommand> deleteNodeCommands = new ArrayList<>();
-
-    public ArrayList<Data> pseudoNodes =  new ArrayList<>();
+    // Fallback parameters (default values)
+    private static final int DEFAULT_INDEX_CAPACITY = 50;
+    private static final int DEFAULT_LEAF_CAPACITY = 50;
+    private static final float DEFAULT_FILL_FACTOR = 0.7f;
+    private static final float DEFAULT_SPLIT_DISTRIBUTION_FACTOR = 0.4f;
+    private static final float DEFAULT_REINSERT_FACTOR = 0.3f;
+    private static final int DEFAULT_NEAR_MINIMUM_OVERLAP_FACTOR = 32;
+    private static final int DEFAULT_DIMENSION = 2;
+    //private static final int DEFAULT_TREE_VARIANT = SpatialIndex.RtreeVariantRstar;
+    private static final int DEFAULT_TREE_VARIANT = SpatialIndex.RtreeVariantRstar;
+    private static final float DEFAULT_ALPHA_DISTRIBUTION = 0.5f;
 
     // Bulk loading methods enumeration.
     public enum BulkLoadMethod {
         BLM_STR
     }
+    public ArrayList<Data> pseudoNodes =  new ArrayList<>();
 
 
+    public RTree(PropertySet propertySet, IStorageManager storageManager, DatasetParameters datasetParameters) {
+        super(storageManager, datasetParameters);
+        this.rootID = IStorageManager.NewPage;
+        this.infiniteRegion = new Region();
+        this.stats = new Statistics();
 
-    public RTree(PropertySet ps, IStorageManager sm, DatasetParameters datasetParameters) {
-        this.datasetParameters = datasetParameters;
-        rwLock = new RWLock();
-        storageManager = sm;
-        rootID = IStorageManager.NewPage;
-        headerID = IStorageManager.NewPage;
-        treeVariant = SpatialIndex.RtreeVariantQuadratic;
-        fillFactor = 0.7f;
-        indexCapacity = 100;
-        leafCapacity = 100;
-        nearMinimumOverlapFactor = 32;
-        splitDistributionFactor = 0.4f;
-        reinsertFactor = 0.3f;
-        dimension = 2;
+        registerBaseDefaultValues();
+        registerSubclassDefaultValues();
 
-        infiniteRegion = new Region();
-        stats = new Statistics();
+        propertySet.setProperty("IndexIdentifier", this.rootID);
+        loadParameters(propertySet);
+    }
 
-        Object var = ps.getProperty("IndexIdentifier");
+
+    //====================================================================================
+    //=========================== Default values registration ==========================
+    //====================================================================================
+
+    // Final method to ensure base class defaults are always registered correctly.
+    private final void registerBaseDefaultValues() {
+        defaultValues.put("LeafCapacity", DEFAULT_LEAF_CAPACITY);
+        defaultValues.put("IndexCapacity", DEFAULT_INDEX_CAPACITY);
+        defaultValues.put("Dimension", DEFAULT_DIMENSION);
+        defaultValues.put("FillFactor", DEFAULT_FILL_FACTOR);
+        defaultValues.put("SplitDistributionFactor", DEFAULT_SPLIT_DISTRIBUTION_FACTOR);
+        defaultValues.put("ReinsertFactor", DEFAULT_REINSERT_FACTOR);
+        defaultValues.put("NearMinimumOverlapFactor", DEFAULT_NEAR_MINIMUM_OVERLAP_FACTOR);
+        defaultValues.put("TreeVariant", DEFAULT_TREE_VARIANT);
+        defaultValues.put("AlphaDistribution", DEFAULT_ALPHA_DISTRIBUTION);
+
+        logger.info("Base default values registered. Current defaults map: {}", defaultValues);
+    }
+
+    /**
+     * Subclasses override this method to add their specific default values
+     * to the {@code defaultValues} map. This method is called after
+     * base defaults have been registered.
+     * Example: defaultValues.put("SubclassSpecificDouble", 123.45);
+     * defaultValues.put("SubclassSpecificEnum", MySubEnum.VALUE_A);
+     */
+    protected void registerSubclassDefaultValues() {
+        // Base implementation is empty. Subclasses will provide their registrations.
+        logger.warn("No subclass default values registered by BaseClass's implementation.");
+    }
+
+    /**
+     * Retrieves a default value of the expected type from the internal defaults map.
+     * This is a final private helper to ensure consistent and type-safe retrieval.
+     */
+//    private <T> T getDefaultValueInternal(String key, Class<T> expectedType) {
+//        if (defaultValues.containsKey(key)) {
+//            Object value = defaultValues.get(key);
+//            if (expectedType.isInstance(value)) {
+//                return expectedType.cast(value);
+//            } else if (value == null && !expectedType.isPrimitive()) { // Allow null for non-primitive types if explicitly set as default
+//                return null;
+//            } else {
+//                String valueTypeName = (value == null) ? "null" : value.getClass().getName();
+//                logger.error("Default value type mismatch for key '{}'. Expected: {}, Actual: {}.",
+//                        key, expectedType.getName(), valueTypeName);
+//                throw new IllegalStateException(
+//                        String.format("Default value for key '%s' is of type %s, but expected %s. Check default value registration.",
+//                                key, valueTypeName, expectedType.getName()));
+//            }
+//        }
+//        logger.error("No default value defined for key: '{}' of expected type {}.", key, expectedType.getName());
+//        throw new IllegalArgumentException(
+//                String.format("No default value defined for key: '%s' in the configuration hierarchy.", key));
+//    }
+    private <T> T getDefaultValueInternal(String key, Class<T> expectedType) {
+        if (!defaultValues.containsKey(key)) {
+            logger.error("No default value defined for key: '{}' of expected type {}.", key, expectedType.getName());
+            throw new IllegalArgumentException(
+                    String.format("No default value defined for key: '%s' in the configuration hierarchy.", key));
+        }
+
+        Object value = defaultValues.get(key);
+
+        if (value == null) {
+            if (!expectedType.isPrimitive() || expectedType == Void.class) { // Void.class check for theoretical null for void type
+                return null; // Allow null for non-primitive types if explicitly set as default
+            } else {
+                logger.error("Default value for key '{}' is null, which is not permissible for primitive type {}.", key, expectedType.getName());
+                throw new IllegalStateException(
+                        String.format("Default value for key '%s' is null, but expected primitive type %s.", key, expectedType.getName()));
+            }
+        }
+
+        // Direct type match
+        if (expectedType.isInstance(value)) {
+            return expectedType.cast(value);
+        }
+
+        // --- Flexible Numeric Conversion Logic ---
+        if (value instanceof Number) {
+            Number numValue = (Number) value;
+            if (expectedType == Double.class) {
+                logger.warn("Converting default Number '{}' of type {} to Double for key '{}'.",
+                        numValue, value.getClass().getSimpleName(), key);
+                return expectedType.cast(numValue.doubleValue());
+            }
+            if (expectedType == Float.class) {
+                logger.warn("Converting default Number '{}' of type {} to Float for key '{}'. Potential precision loss if original was Double.",
+                        numValue, value.getClass().getSimpleName(), key);
+                return expectedType.cast(numValue.floatValue());
+            }
+            // Add similar blocks for Integer.class, Long.class, Short.class, Byte.class if needed
+            // Example for Integer:
+            // if (expectedType == Integer.class) {
+            //    if (numValue instanceof Double || numValue instanceof Float) { // Check for potential truncation
+            //        logger.warn("Converting floating-point default Number '{}' of type {} to Integer for key '{}'. Truncation will occur.",
+            //                     numValue, value.getClass().getSimpleName(), key);
+            //    } else {
+            //        logger.debug("Converting default Number '{}' of type {} to Integer for key '{}'.",
+            //                     numValue, value.getClass().getSimpleName(), key);
+            //    }
+            //    return expectedType.cast(numValue.intValue());
+            // }
+        }
+        // --- End Flexible Numeric Conversion Logic ---
+
+
+        // If no direct match and no conversion path was taken:
+        String valueTypeName = value.getClass().getName();
+        logger.error("Default value type mismatch for key '{}'. Expected: {}, Actual: {}. No automatic conversion applied.",
+                key, expectedType.getName(), valueTypeName);
+        throw new IllegalStateException(
+                String.format("Default value for key '%s' is of type %s, but expected %s. Check default value registration or ensure appropriate conversion logic exists.",
+                        key, valueTypeName, expectedType.getName()));
+    }
+
+    // --- Integer Property ---
+    protected int getIntegerProperty(PropertySet propertySet, String key, Predicate<Integer> validator, String errorMessage) {
+        Object var = propertySet.getProperty(key);
         if (var != null) {
-            if (!(var instanceof Integer))
-                throw new IllegalArgumentException("Property IndexIdentifier must an Integer");
-
-            headerID = (Integer) var;
-            try {
-                initOld(ps);
-            } catch (IOException e) {
-                System.err.println(e);
-                throw new IllegalStateException("initOld failed with IOException");
+            if (var instanceof Integer) {
+                int value = (Integer) var;
+                if (validator.test(value)) {
+                    return value;
+                }
+                throw new IllegalArgumentException(String.format("%s (Invalid value from PropertySet: %d for key '%s')", errorMessage, value, key));
+            } else {
+                logger.warn("Property '{}' in PropertySet is of type {} with value '{}' but expected Integer. Using default.", key, var.getClass().getName(), var);
             }
-        } else {
-            try {
-                initNew(ps);
-            } catch (IOException e) {
-                System.err.println(e);
-                throw new IllegalStateException("initNew failed with IOException");
+        }
+
+        int defaultValue = getDefaultValueInternal(key, Integer.class);
+        logger.warn("Property '{}' not found in PropertySet or incompatible type. Using default value. {}", key, defaultValue);
+        if (validator.test(defaultValue)) {
+            return defaultValue;
+        }
+        throw new IllegalStateException(String.format("Default value for key '%s' (%d) failed validation: %s", key, defaultValue, errorMessage));
+    }
+
+    // --- Double Property ---
+    protected double getDoubleProperty(PropertySet propertySet, String key, Predicate<Double> validator, String errorMessage) {
+        Object var = propertySet.getProperty(key);
+        if (var != null) {
+            if (var instanceof Double) {
+                double value = (Double) var;
+                if (validator.test(value)) {
+                    return value;
+                }
+                throw new IllegalArgumentException(String.format("%s (Invalid value from PropertySet: %f for key '%s')", errorMessage, value, key));
+            } else if (var instanceof Number) { // Handle if it's an Integer that can be a Double
+                double value = ((Number) var).doubleValue();
+                if (validator.test(value)) {
+                    return value;
+                }
+                throw new IllegalArgumentException(String.format("%s (Invalid value (converted from Number) from PropertySet: %f for key '%s')", errorMessage, value, key));
             }
-            Integer i = headerID;
-            ps.setProperty("IndexIdentifier", i);
-        }
-    }
-
-    // New Constructor to in-memory IRTree// TODO remove
-    public RTree(RTree rtree) {
-        datasetParameters = rtree.datasetParameters;
-        rwLock = rtree.rwLock;
-        storageManager = rtree.storageManager;
-        rootID = rtree.rootID;
-        headerID = rtree.headerID;
-        treeVariant = rtree.treeVariant;
-        fillFactor = 0.7f;
-        indexCapacity = 100;
-        leafCapacity = 100;
-        nearMinimumOverlapFactor = 32;
-        splitDistributionFactor = 0.4f;
-        reinsertFactor = 0.3f;
-        dimension = 2;
-
-        infiniteRegion = rtree.infiniteRegion;
-        stats = rtree.stats;
-
-    }
-
-    //
-    // ISpatialIndex interface
-    //
-
-    public void insertData(final NodeData data, final IShape shape, int id) {
-        if (shape.getDimension() != dimension)
-            throw new IllegalArgumentException("insertData: Shape has the wrong number of dimensions.");
-
-        rwLock.writeLock();
-
-        try {
-            Region mbr = shape.getMBR();
-            insertDataImpl(data, mbr, id);
-        } finally {
-            rwLock.writeUnlock();
-        }
-    }
-
-    public boolean deleteData(final IShape shape, int id) {
-        if (shape.getDimension() != dimension)
-            throw new IllegalArgumentException("deleteData: Shape has the wrong number of dimensions.");
-
-        rwLock.writeLock();
-
-        try {
-            Region mbr = shape.getMBR();
-            return deleteDataImpl(mbr, id);
-        } finally {
-            rwLock.writeUnlock();
-        }
-    }
-
-    public void containmentQuery(final IShape query, final IVisitor visitor) {
-        if (query.getDimension() != dimension)
-            throw new IllegalArgumentException("containmentQuery: Shape has the wrong number of dimensions.");
-        rangeQuery(SpatialIndex.ContainmentQuery, query, visitor);
-    }
-
-    public void intersectionQuery(final IShape query, final IVisitor visitor) {
-        if (query.getDimension() != dimension)
-            throw new IllegalArgumentException("intersectionQuery: Shape has the wrong number of dimensions.");
-        rangeQuery(SpatialIndex.IntersectionQuery, query, visitor);
-    }
-
-    public void pointLocationQuery(final IShape query, final IVisitor visitor) {
-        if (query.getDimension() != dimension)
-            throw new IllegalArgumentException("pointLocationQuery: Shape has the wrong number of dimensions.");
-
-        Region region;
-        if (query instanceof Point) {
-            region = new Region((Point) query, (Point) query);
-        } else if (query instanceof Region) {
-            region = (Region) query;
-        } else {
-            throw new IllegalArgumentException("pointLocationQuery: IShape can be Point or Region only.");
+            else {
+                logger.warn("Property '{}' in PropertySet is of type {} but expected Double or Number. Using default.", key, var.getClass().getName());
+            }
         }
 
-        rangeQuery(SpatialIndex.IntersectionQuery, region, visitor);
+        double defaultValue = getDefaultValueInternal(key, Double.class);
+        logger.warn("Property '{}' not found in PropertySet or incompatible type. Using default value.", defaultValue);
+        if (validator.test(defaultValue)) {
+            return defaultValue;
+        }
+        throw new IllegalStateException(String.format("Default value for key '%s' (%f) failed validation: %s", key, defaultValue, errorMessage));
     }
 
-
-    public void nearestNeighborQuery(int k, final IShape query, final IVisitor visitor,
-                                     final INearestNeighborComparator nnc) {
-        if (query.getDimension() != dimension)
-            throw new IllegalArgumentException("nearestNeighborQuery: Shape has the wrong number of dimensions.");
-
-        rwLock.readLock();
-
-        try {
-            // I need a priority queue here. It turns out that TreeSet sorts unique keys only and since I am
-            // sorting according to distances, it is not assured that all distances will be unique. TreeMap
-            // also sorts unique keys. Thus, I am simulating a priority queue using an ArrayList and binarySearch.
-            ArrayList<NNEntry> queue = new ArrayList<>();
-
-            Node node = readNode(rootID);
-            queue.add(new NNEntry(node, 0.0));
-
-            int count = 0;
-            double kNearest = 0.0;
-
-            while (!queue.isEmpty()) {
-                NNEntry first = queue.remove(0);
-
-                if (first.node instanceof Node) {
-                    node = (Node) first.node;
-                    visitor.visitNode((INode) node);
-
-                    for (int child = 0; child < node.children; child++) {
-                        IEntry entry;
-
-                        if (node.level == 0) {
-                            entry = new Data(node.nodeData.data[child], node.mbr[child], node.identifiers[child]);
-                        } else {
-                            entry = (IEntry) readNode(node.identifiers[child]);
-                        }
-
-                        NNEntry e2 = new NNEntry(entry, nnc.getMinimumDistance(query, entry));
-
-                        // Why don't I use a TreeSet here? See comment above...
-                        //TODO BIG BUG!!! For Comparator CONG use MinDist; Kamil cost...
-                        //int loc = Collections.binarySearch(queue, e2, new NNEntryComparator());
-                        int loc = Collections.binarySearch(queue, e2, new NNEntryComparatorMinDistance());
-                        if (loc >= 0)
-                            queue.add(loc, e2);
-                        else
-                            queue.add((-loc - 1), e2);
-                    }
+    protected float getFloatProperty(PropertySet propertySet, String key, Predicate<Float> validator, String errorMessage) {
+        Object var = propertySet.getProperty(key);
+        if (var != null) {
+            if (var instanceof Float) {
+                float value = (Float) var;
+                if (validator.test(value)) {
+                    return value;
+                }
+                throw new IllegalArgumentException(String.format("%s (Invalid value from PropertySet: %f for key '%s')", errorMessage, value, key));
+            } else if (var instanceof Number) { // Handle Double, Integer etc. from PropertySet and convert to float
+                Number numVar = (Number) var;
+                float value = numVar.floatValue();
+                // Log if there might be precision loss, e.g., if numVar was a Double with more precision
+                if (numVar instanceof Double && ((Double)numVar).doubleValue() != (double)value) {
+                    logger.warn("Property '{}' in PropertySet (a Double: {}) was converted to Float: {}. Potential precision loss.", key, numVar, value);
                 } else {
-                    // report all nearest neighbors with equal furthest distances.
-                    // (neighbors can be more than k, if many happen to have the same
-                    // furthest distance).
-                    if (count >= k && first.cost > kNearest)
-                        break;
-
-                    visitor.visitData((IData) first.node);
-                    stats.queryResults++;
-                    count++;
-                    kNearest = first.cost;
+                    logger.warn("Property '{}' in PropertySet is of type {}, converting to Float: {}.", key, var.getClass().getName(), value);
                 }
-            }
-        } finally {
-            rwLock.readUnlock();
-        }
-    }
 
-    public void nearestNeighborQuery(int k, final IShape query, final IVisitor visitor) {
-        if (query.getDimension() != dimension)
-            throw new IllegalArgumentException("nearestNeighborQuery: Shape has the wrong number of dimensions.");
-        NNComparator nnc = new NNComparator();
-        nearestNeighborQuery(k, query, visitor, nnc);
-    }
-
-    public void queryStrategy(final IQueryStrategy queryStrategy) {
-        rwLock.readLock();
-
-        int[] next = new int[] { rootID };
-
-        try {
-            while (true) {
-                Node n = readNode(next[0]);
-                boolean[] hasNext = new boolean[] { false };
-                queryStrategy.getNextEntry(n, next, hasNext);
-                if (!hasNext[0])
-                    break;
-            }
-        } finally {
-            rwLock.readUnlock();
-        }
-    }
-
-    public PropertySet getIndexProperties() {
-        PropertySet ret = new PropertySet();
-
-        // dimension
-        ret.setProperty("Dimension", dimension);
-
-        // index capacity
-        ret.setProperty("IndexCapacity", indexCapacity);
-
-        // leaf capacity
-        ret.setProperty("LeafCapacity", leafCapacity);
-
-        // R-tree variant
-        ret.setProperty("TreeVariant", treeVariant);
-
-        // fill factor
-        ret.setProperty("FillFactor", fillFactor);
-
-        // near minimum overlap factor
-        ret.setProperty("NearMinimumOverlapFactor", nearMinimumOverlapFactor);
-
-        // split distribution factor
-        ret.setProperty("SplitDistributionFactor", splitDistributionFactor);
-
-        // reinsert factor
-        ret.setProperty("ReinsertFactor", reinsertFactor);
-
-        return ret;
-    }
-
-    public void addWriteNodeCommand(INodeCommand nc) {
-        writeNodeCommands.add(nc);
-    }
-
-    public void addReadNodeCommand(INodeCommand nc) {
-        readNodeCommands.add(nc);
-    }
-
-    public void addDeleteNodeCommand(INodeCommand nc) {
-        deleteNodeCommands.add(nc);
-    }
-
-
-    public boolean isIndexValid() {
-        boolean ret = true;
-        Stack<ValidateEntry> entryStack = new Stack<>();
-        Node root = readNode(rootID);
-
-        if (root.level != stats.treeHeight - 1) {
-            System.err.println("Invalid tree height");
-            return false;
-        }
-
-        HashMap<Integer, Integer> nodesInLevel = new HashMap<>();
-        nodesInLevel.put(root.level, 1);
-
-        ValidateEntry e = new ValidateEntry(root.nodeMBR, root);
-        entryStack.push(e);
-
-        while (!entryStack.empty()) {
-            e = entryStack.pop();
-
-            Region tmpRegion = (Region) infiniteRegion.clone();
-
-            for (int dim = 0; dim < dimension; dim++) {
-                tmpRegion.low[dim] = Double.POSITIVE_INFINITY;
-                tmpRegion.high[dim] = Double.NEGATIVE_INFINITY;
-
-                for (int child = 0; child < e.node.children; child++) {
-                    tmpRegion.low[dim] = Math.min(tmpRegion.low[dim], e.node.mbr[child].low[dim]);
-                    tmpRegion.high[dim] = Math.max(tmpRegion.high[dim], e.node.mbr[child].high[dim]);
+                if (validator.test(value)) {
+                    return value;
                 }
+                throw new IllegalArgumentException(String.format("%s (Invalid value (converted from Number %s) from PropertySet: %f for key '%s')", errorMessage, var.getClass().getSimpleName(), value, key));
+            } else {
+                logger.warn("Property '{}' in PropertySet is of type {} but expected Float or Number. Using default.", key, var.getClass().getName());
             }
+        }
 
-            if (!(tmpRegion.equals(e.node.nodeMBR))) {
-                System.err.println("Invalid parent information");
-                ret = false;
-            } else if (!(tmpRegion.equals(e.parentMBR))) {
-                System.err.println("Error in parent");
-                ret = false;
-            }
+        float defaultValue = getDefaultValueInternal(key, Float.class);
+        logger.warn("Property '{}' not found in PropertySet or incompatible type. Using default value for key '{}'.", key, defaultValue);
+        if (validator.test(defaultValue)) {
+            return defaultValue;
+        }
+        throw new IllegalStateException(String.format("Default value for key '%s' (%f) failed validation: %s", key, defaultValue, errorMessage));
+    }
 
-            if (e.node.level != 0) {
-                for (int child = 0; child < e.node.children; child++) {
-                    ValidateEntry tmpEntry = new ValidateEntry(e.node.mbr[child],
-                            readNode(e.node.identifiers[child]));
+    // --- Enum Property ---
+    @SuppressWarnings("unchecked") // For casting to E after type checks
+    protected <E extends Enum<E>> E getEnumProperty(PropertySet propertySet, String key, Class<E> enumClass, Predicate<E> validator, String errorMessage) {
+        Object var = propertySet.getProperty(key);
+        E valueToValidate = null;
 
-                    if (!nodesInLevel.containsKey(tmpEntry.node.level)) {
-                        nodesInLevel.put(tmpEntry.node.level, 1);
-                    } else {
-                        int i = nodesInLevel.get(tmpEntry.node.level);
-                        nodesInLevel.put(tmpEntry.node.level, i + 1);
-                    }
-
-                    entryStack.push(tmpEntry);
+        if (var != null) {
+            if (enumClass.isInstance(var)) {
+                valueToValidate = enumClass.cast(var);
+            } else if (var instanceof String) {
+                try {
+                    valueToValidate = Enum.valueOf(enumClass, (String) var);
+                } catch (IllegalArgumentException e) {
+                    logger.warn("Property '{}' in PropertySet is a String '{}' which is not a valid constant for enum {}. Using default.", key, var, enumClass.getSimpleName());
                 }
+            } else {
+                logger.warn("Property '{}' in PropertySet is of type {} but expected {} or String. Using default.", key, var.getClass().getName(), enumClass.getSimpleName());
+            }
+
+            if (valueToValidate != null) {
+                if (validator.test(valueToValidate)) {
+                    return valueToValidate;
+                }
+                throw new IllegalArgumentException(String.format("%s (Invalid value from PropertySet: %s for key '%s')", errorMessage, valueToValidate.name(), key));
             }
         }
 
-        int nodes = 0;
-        for (int cLevel = 0; cLevel < stats.treeHeight; cLevel++) {
-            int i1 = ((Integer) nodesInLevel.get(new Integer(cLevel))).intValue();
-            int i2 = ((Integer) stats.nodesInLevel.get(cLevel)).intValue();
-            if (i1 != i2) {
-                System.err.println("Invalid nodesInLevel information");
-                ret = false;
-            }
-
-            nodes += i2;
+        logger.warn("Property '{}' not found, incompatible, or failed conversion in PropertySet for enum {}. Using default.", key, enumClass.getSimpleName());
+        E defaultValue = getDefaultValueInternal(key, enumClass);
+        if (validator.test(defaultValue)) {
+            return defaultValue;
         }
-
-        if (nodes != stats.nodes) {
-            System.err.println("Invalid number of nodes information");
-            ret = false;
-        }
-
-        return ret;
-    }
-
-    public IStatistics getStatistics() {
-        return (IStatistics) stats.clone();
-    }
-
-//    public void flush() throws IllegalStateException {
-//        try {
-//            storeHeader();
-//            //storageManager.flush();
-//        } catch (IOException e) {
-//            System.err.println(e);
-//            throw new IllegalStateException("flush failed with IOException");
-//        }
-//    }
-
-    // TEST
-
-    // New method to store pseudo-nodes for bulk loading
-    public void storePseudoNodes(NodeData data, Region region, int id) {
-        pseudoNodes.add(new Data(data, region, id));
-    }
-
-    // index and leaf capacity can be the same as the fanout for now
-    public void bulkLoadRTree(BulkLoadMethod bulkLoadMethod, int indexCapacity, int leafCapacity) {
-        int index = (int) Math.floor(indexCapacity * fillFactor);
-        int leaf = (int) Math.floor(leafCapacity * fillFactor);
-
-        if(bulkLoadMethod == BulkLoadMethod.BLM_STR) {
-            BulkLoader bl = new BulkLoader();
-            bl.bulkLoadUsingSTR(this, pseudoNodes, index, leaf);
-        } else {
-            logger.error("createAndBulkLoadNewRTree: Unknown bulk load method.");
-            throw new IllegalArgumentException("createAndBulkLoadNewRTree: Unknown bulk load method.");
-        }
-
+        throw new IllegalStateException(String.format("Default value for key '%s' (%s) for enum %s failed validation: %s", key, defaultValue.name(), enumClass.getSimpleName(), errorMessage));
     }
 
 
 
-//    public void /*SpatialIndex::ISpatialIndex* SpatialIndex::RTree*/ createAndBulkLoadNewRTree(
-//            BulkLoadMethod m,
-//            IDataStream& stream,
-//            IStorageManager sm,
-//            PropertySet ps,
-//            id_type& indexIdentifier)
-//    {
-//        Tools::Variant var;
-//        RTreeVariant rv(RV_RSTAR);
-//        double fillFactor(0.7);
-//        uint32_t indexCapacity(100);
-//        uint32_t leafCapacity(100);
-//        uint32_t dimension(2);
-//        uint32_t pageSize(10000);
-//        uint32_t numberOfPages(100);
-//
-//        // tree variant
-//        var = ps.getProperty("TreeVariant");
-//        if (var.m_varType != Tools::VT_EMPTY)
-//        {
-//            if (
-//                    var.m_varType != Tools::VT_LONG ||
-//                            (var.m_val.lVal != RV_LINEAR &&
-//                                    var.m_val.lVal != RV_QUADRATIC &&
-//                                    var.m_val.lVal != RV_RSTAR))
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Property TreeVariant must be Tools::VT_LONG and of RTreeVariant type");
-//
-//            rv = static_cast<RTreeVariant>(var.m_val.lVal);
-//        }
-//
-//        // fill factor
-//        // it cannot be larger than 50%, since linear and quadratic split algorithms
-//        // require assigning to both nodes the same number of entries.
-//        var = ps.getProperty("FillFactor");
-//        if (var.m_varType != Tools::VT_EMPTY)
-//        {
-//            if (var.m_varType != Tools::VT_DOUBLE)
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Property FillFactor was not of type Tools::VT_DOUBLE");
-//
-//            if (var.m_val.dblVal <= 0.0)
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Property FillFactor was less than 0.0");
-//
-//            if (((rv == RV_LINEAR || rv == RV_QUADRATIC) && var.m_val.dblVal > 0.5))
-//                throw Tools::IllegalArgumentException( "createAndBulkLoadNewRTree: Property FillFactor must be in range (0.0, 0.5) for LINEAR or QUADRATIC index types");
-//            if ( var.m_val.dblVal >= 1.0)
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Property FillFactor must be in range (0.0, 1.0) for RSTAR index type");
-//            fillFactor = var.m_val.dblVal;
-//        }
-//
-//        // index capacity
-//        var = ps.getProperty("IndexCapacity");
-//        if (var.m_varType != Tools::VT_EMPTY)
-//        {
-//            if (var.m_varType != Tools::VT_ULONG || var.m_val.ulVal < 4)
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Property IndexCapacity must be Tools::VT_ULONG and >= 4");
-//
-//            indexCapacity = var.m_val.ulVal;
-//        }
-//
-//        // leaf capacity
-//        var = ps.getProperty("LeafCapacity");
-//        if (var.m_varType != Tools::VT_EMPTY)
-//        {
-//            if (var.m_varType != Tools::VT_ULONG || var.m_val.ulVal < 4)
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Property LeafCapacity must be Tools::VT_ULONG and >= 4");
-//
-//            leafCapacity = var.m_val.ulVal;
-//        }
-//
-//        // dimension
-//        var = ps.getProperty("Dimension");
-//        if (var.m_varType != Tools::VT_EMPTY)
-//        {
-//            if (var.m_varType != Tools::VT_ULONG)
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Property Dimension must be Tools::VT_ULONG");
-//            if (var.m_val.ulVal <= 1)
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Property Dimension must be greater than 1");
-//
-//            dimension = var.m_val.ulVal;
-//        }
-//
-//        // page size
-//        var = ps.getProperty("ExternalSortBufferPageSize");
-//        if (var.m_varType != Tools::VT_EMPTY)
-//        {
-//            if (var.m_varType != Tools::VT_ULONG)
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Property ExternalSortBufferPageSize must be Tools::VT_ULONG");
-//            if (var.m_val.ulVal <= 1)
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Property ExternalSortBufferPageSize must be greater than 1");
-//
-//            pageSize = var.m_val.ulVal;
-//        }
-//
-//        // number of pages
-//        var = ps.getProperty("ExternalSortBufferTotalPages");
-//        if (var.m_varType != Tools::VT_EMPTY)
-//        {
-//            if (var.m_varType != Tools::VT_ULONG)
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Property ExternalSortBufferTotalPages must be Tools::VT_ULONG");
-//            if (var.m_val.ulVal <= 1)
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Property ExternalSortBufferTotalPages must be greater than 1");
-//
-//            numberOfPages = var.m_val.ulVal;
-//        }
-//
-//        SpatialIndex::ISpatialIndex* tree = createNewRTree(sm, fillFactor, indexCapacity, leafCapacity, dimension, rv, indexIdentifier);
-//
-//        uint32_t bindex = static_cast<uint32_t>(std::floor(static_cast<double>(indexCapacity * fillFactor)));
-//        uint32_t bleaf = static_cast<uint32_t>(std::floor(static_cast<double>(leafCapacity * fillFactor)));
-//
-//        BulkLoader bl;
-//
-//        switch (m)
-//        {
-//            case BLM_STR:
-//                bl.bulkLoadUsingSTR(tree, stream, bindex, bleaf, pageSize, numberOfPages);
-//                break;
-//            default:
-//                throw Tools::IllegalArgumentException("createAndBulkLoadNewRTree: Unknown bulk load method.");
-//                break;
-//        }
-//
-//        return tree;
-//    }
 
 
 
-    //
-    // Internals
-    //
 
-    private void initNew(PropertySet ps) throws IOException {
-        Object var;
+    //==========================================================================================
+    //=========================== Parameter loading and validation ==========================
+    //==========================================================================================
 
-        // tree variant.
-        var = ps.getProperty("TreeVariant");
-        if (var != null) {
-            if (var instanceof Integer) {
-                int i = (Integer) var;
-                if (i != SpatialIndex.RtreeVariantLinear && i != SpatialIndex.RtreeVariantQuadratic
-                        && i != SpatialIndex.RtreeVariantRstar)
-                    throw new IllegalArgumentException("Property TreeVariant not a valid variant");
-                treeVariant = i;
-            } else {
-                throw new IllegalArgumentException("Property TreeVariant must be an Integer");
-            }
-        }
 
-        // fill factor.
-        var = ps.getProperty("FillFactor");
-        if (var != null) {
-            if (var instanceof Double) {
-                double f = (Double) var;
-                if (f <= 0.0f || f >= 1.0f)
-                    throw new IllegalArgumentException("Property FillFactor must be in (0.0, 1.0)");
-                fillFactor = f;
-            } else {
-                throw new IllegalArgumentException("Property FillFactor must be a Double");
-            }
-        }
-// TODO HACK FOR TESTING PURPOSES - SET INDEX AND LEAF CAPACITY TO 2
-        // index capacity.
-        var = ps.getProperty("IndexCapacity");
-        if (var != null) {
-            if (var instanceof Integer) {
-                int i = (Integer) var;
-                if (i < 3)
-                    throw new IllegalArgumentException("Property IndexCapacity must be >= 3");
-                indexCapacity = i;
-            } else {
-                throw new IllegalArgumentException("Property IndexCapacity must be an Integer");
-            }
-        }
+    /**
+      * Loads and validates configuration parameters for the RTree from the provided property set.
+      * These parameters include tree variant, capacities, dimensions, and various factors that
+      * control the tree's behavior. If a property is missing or invalid, falls back to default values.
+      *
+      * @param propertySet The property set containing RTree configuration parameters
+      * @throws IllegalArgumentException if a required property value is invalid
+      */
+    @Override
+    protected void loadParameters(PropertySet propertySet) {
+        // Load integer properties with validation
+        treeVariant = getIntegerProperty(propertySet, "TreeVariant", i ->
+            i == SpatialIndex.RtreeVariantLinear ||
+            i == SpatialIndex.RtreeVariantQuadratic ||
+            i == SpatialIndex.RtreeVariantRstar,
+            "Property TreeVariant not a valid variant");
 
-        // leaf capacity.
-        var = ps.getProperty("LeafCapacity");
-        if (var != null) {
-            if (var instanceof Integer) {
-                int i = (Integer) var;
-                if (i < 3)
-                    throw new IllegalArgumentException("Property LeafCapacity must be >= 3");
-                leafCapacity = i;
-            } else {
-                throw new IllegalArgumentException("Property LeafCapacity must be an Integer");
-            }
-        }
+        indexCapacity = getIntegerProperty(propertySet, "IndexCapacity", i -> i >= 3,
+            "Property IndexCapacity must be >= 3");
 
-        // near minimum overlap factor.
-        var = ps.getProperty("NearMinimumOverlapFactor");
-        if (var != null) {
-            if (var instanceof Integer) {
-                int i = (Integer) var;
-                if (i < 1 || i > indexCapacity || i > leafCapacity)
-                    throw new IllegalArgumentException(
-                            "Property NearMinimumOverlapFactor must be less than both index and leaf capacities");
-                nearMinimumOverlapFactor = i;
-            } else {
-                throw new IllegalArgumentException("Property NearMinimumOverlapFactor must be an Integer");
-            }
-        }
+        leafCapacity = getIntegerProperty(propertySet, "LeafCapacity", i -> i >= 3,
+            "Property LeafCapacity must be >= 3");
 
-        // split distribution factor.
-        var = ps.getProperty("SplitDistributionFactor");
-        if (var != null) {
-            if (var instanceof Double) {
-                double f = (Double) var;
-                if (f <= 0.0f || f >= 1.0f)
-                    throw new IllegalArgumentException("Property SplitDistributionFactor must be in (0.0, 1.0)");
-                splitDistributionFactor = f;
-            } else {
-                throw new IllegalArgumentException("Property SplitDistriburionFactor must be a Double");
-            }
-        }
+        nearMinimumOverlapFactor = getIntegerProperty(propertySet, "NearMinimumOverlapFactor", i ->
+            i >= 1 && i <= indexCapacity && i <= leafCapacity,
+            "Property NearMinimumOverlapFactor must be less than both index and leaf capacities");
 
-        // reinsert factor.
-        var = ps.getProperty("ReinsertFactor");
-        if (var != null) {
-            if (var instanceof Double) {
-                double f = (Double) var;
-                if (f <= 0.0f || f >= 1.0f)
-                    throw new IllegalArgumentException("Property ReinsertFactor must be in (0.0, 1.0)");
-                reinsertFactor = f;
-            } else {
-                throw new IllegalArgumentException("Property ReinsertFactor must be a Double");
-            }
-        }
+        dimension = getIntegerProperty(propertySet, "Dimension", i -> i > 1,
+            "Property Dimension must be >= 1");
 
-        // dimension
-        var = ps.getProperty("Dimension");
-        if (var != null) {
-            if (var instanceof Integer) {
-                int i = (Integer) var;
-                if (i <= 1)
-                    throw new IllegalArgumentException("Property Dimension must be >= 1");
-                dimension = i;
-            } else {
-                throw new IllegalArgumentException("Property Dimension must be an Integer");
-            }
-        }
+        // Load float properties with validation
+        fillFactor = getFloatProperty(propertySet, "FillFactor", f -> f > 0.0 && f < 1.0,
+            "Property FillFactor must be in (0.0, 1.0)");
 
+        splitDistributionFactor = getFloatProperty(propertySet, "SplitDistributionFactor", f -> f > 0.0 && f < 1.0,
+            "Property SplitDistributionFactor must be in (0.0, 1.0)");
+
+        reinsertFactor = getFloatProperty(propertySet, "ReinsertFactor", f -> f > 0.0f && f < 1.0f,
+            "Property ReinsertFactor must be in (0.0, 1.0)");
+
+        alphaDistribution = getFloatProperty(propertySet, "AlphaDistribution", f -> f >= 0.0f && f <= 1.0f,
+            "Property AlphaDistribution must be in [0.0, 1.0]");
+
+        initializeInfiniteRegion();
+        initializeRootNode();
+    }
+
+    /**
+      * Initializes the infinite region for the RTree.
+      * The infinite region represents an unbounded space in the coordinate system,
+      * where each dimension extends from positive to negative infinity.
+      * This is achieved by setting each dimension's lower bound to positive infinity
+      * and upper bound to negative infinity, creating an invalid region that serves
+      * as a special marker.
+      *
+      * @see Region
+      */
+    private void initializeInfiniteRegion() {
         infiniteRegion.low = new double[dimension];
         infiniteRegion.high = new double[dimension];
-
         for (int dim = 0; dim < dimension; dim++) {
             infiniteRegion.low[dim] = Double.POSITIVE_INFINITY;
             infiniteRegion.high[dim] = Double.NEGATIVE_INFINITY;
         }
+    }
 
-        stats.treeHeight = 1;
-        stats.nodesInLevel.add(new Integer(0));
-
-        Leaf root = new Leaf(this, -1);
+    /**
+      * Initializes the root node of the RTree.
+      * The root node is created as a new BaseLeaf instance,
+      * and its identifier is stored in the rootID variable.
+      * The tree height is set to 1, indicating that the tree
+      * currently consists of only the root node.
+      */
+    private void initializeRootNode() {
+        stats.setTreeHeight(1);
+        stats.addNodeInLevel(0);
+        BaseLeaf root = new BaseLeaf(this, -1);
         rootID = writeNode(root);
-
-        //TEST
-        //storeHeader();
     }
 
-
-    private void initOld(PropertySet ps) throws IOException {
-        //TEST
-        //loadHeader();
-
-        // only some of the properties may be changed.
-        // the rest are just ignored.
-
-        Object var;
-
-        // tree variant.
-        var = ps.getProperty("TreeVariant");
-        if (var != null) {
-            if (var instanceof Integer) {
-                int i = (Integer) var;
-                if (i != SpatialIndex.RtreeVariantLinear && i != SpatialIndex.RtreeVariantQuadratic
-                        && i != SpatialIndex.RtreeVariantRstar)
-                    throw new IllegalArgumentException("Property TreeVariant not a valid variant");
-                treeVariant = i;
-            } else {
-                throw new IllegalArgumentException("Property TreeVariant must be an Integer");
-            }
-        }
-
-        // near minimum overlap factor.
-        var = ps.getProperty("NearMinimumOverlapFactor");
-        if (var != null) {
-            if (var instanceof Integer) {
-                int i = (Integer) var;
-                if (i < 1 || i > indexCapacity || i > leafCapacity)
-                    throw new IllegalArgumentException(
-                            "Property NearMinimumOverlapFactor must be less than both index and leaf capacities");
-                nearMinimumOverlapFactor = i;
-            } else {
-                throw new IllegalArgumentException("Property NearMinimumOverlapFactor must be an Integer");
-            }
-        }
-
-        // split distribution factor.
-        var = ps.getProperty("SplitDistributionFactor");
-        if (var != null) {
-            if (var instanceof Double) {
-                double f = (Double) var;
-                if (f <= 0.0f || f >= 1.0f)
-                    throw new IllegalArgumentException("Property SplitDistributionFactor must be in (0.0, 1.0)");
-                splitDistributionFactor = f;
-            } else {
-                throw new IllegalArgumentException("Property SplitDistriburionFactor must be a Double");
-            }
-        }
-
-        // reinsert factor.
-        var = ps.getProperty("ReinsertFactor");
-        if (var != null) {
-            if (var instanceof Double) {
-                double f = (Double) var;
-                if (f <= 0.0f || f >= 1.0f)
-                    throw new IllegalArgumentException("Property ReinsertFactor must be in (0.0, 1.0)");
-                reinsertFactor = f;
-            } else {
-                throw new IllegalArgumentException("Property ReinsertFactor must be a Double");
-            }
-        }
-
-        infiniteRegion.low = new double[dimension];
-        infiniteRegion.high = new double[dimension];
-
-        for (int dim = 0; dim < dimension; dim++) {
-            infiniteRegion.low[dim] = Double.POSITIVE_INFINITY;
-            infiniteRegion.high[dim] = Double.NEGATIVE_INFINITY;
-        }
-    }
-
-    // TODO
-//    private void storeHeader() throws IOException {
-//        //ByteArrayOutputStream bs = new ByteArrayOutputStream();
-//        //DataOutputStream ds = new DataOutputStream(bs);
-//        NodeEntry entry = new NodeEntry();
-//
-//        entry.rootID = rootID;
-//        entry.treeVariant = treeVariant;
-//        entry.fillFactor = fillFactor;
-//        entry.indexCapacity = indexCapacity;
-//        entry.leafCapacity = leafCapacity;
-//        entry.nearMinimumOverlapFactor = nearMinimumOverlapFactor;
-//        entry.splitDistributionFactor = splitDistributionFactor;
-//        entry.reinsertFactor = reinsertFactor;
-//        entry.dimension = dimension;
-//        entry.stats.nodes = stats.nodes;
-//        entry.stats.data = stats.data;
-//        entry.stats.treeHeight = stats.treeHeight;
-//
-//        for (int level = 0; level < stats.treeHeight; level++) {
-//            entry.stats.nodesInLevel.add(stats.nodesInLevel.get(level));
+    /**
+      * Retrieves an integer property from the property set, validates it using the provided predicate,
+      * and returns its value. If the property is not found or invalid, falls back to a default value.
+      *
+      * @param propertySet The property set containing the properties
+      * @param key The key of the property to retrieve
+      * @param validator A predicate to validate the property value
+      * @param errorMessage The error message to throw if validation fails
+      * @return The validated integer property value
+      */
+//    protected int getIntegerProperty(PropertySet propertySet, String key, Predicate<Integer> validator, String errorMessage) {
+//        Object var = propertySet.getProperty(key);
+//        if (var instanceof Integer) {
+//            int value = (Integer) var;
+//            if (validator.test(value)) {
+//                return value;
+//            }
+//            throw new IllegalArgumentException(errorMessage);
 //        }
 //
-//        headerID = storageManager.storeNode(headerID, entry);
-//
-//        //NodeEntry.NodeHeader headerData = new NodeEntry.NodeHeader();
-//
-////        headerData.rootID = rootID;
-////        headerData.treeVariant = treeVariant;
-////        headerData.fillFactor = fillFactor;
-////        headerData.indexCapacity = indexCapacity;
-////        headerData.leafCapacity = leafCapacity;
-////        headerData.nearMinimumOverlapFactor = nearMinimumOverlapFactor;
-////        headerData.splitDistributionFactor = splitDistributionFactor;
-////        headerData.reinsertFactor = reinsertFactor;
-////        headerData.dimension = dimension;
-////        headerData.stats.nodes = stats.nodes;
-////        headerData.stats.data = stats.data;
-////        headerData.stats.treeHeight = stats.treeHeight;
-//
-////        for (int level = 0; level < stats.treeHeight; level++) {
-////            headerData.stats.nodesInLevel.add(stats.nodesInLevel.get(level));
-////        }
-////
-////        headerID = storageManager.storeNode(headerID, headerData);
-//        //headerID = storageManager.storeNode(headerID, headerData);
+//        logger.warn("Property '{}' not found or invalid. Using default value.", key);
+//        return getDefaultIntegerValue(key);
 //    }
 
-    //TODO
-//    private void loadHeader() throws IOException {
-//        NodeEntry entry = storageManager.loadNode(headerID);
-//
-//        rootID = entry.rootID;
-//        treeVariant = entry.treeVariant;
-//        fillFactor = entry.fillFactor;
-//        indexCapacity = entry.indexCapacity;
-//        leafCapacity = entry.leafCapacity;
-//        nearMinimumOverlapFactor = entry.nearMinimumOverlapFactor;
-//        splitDistributionFactor = entry.splitDistributionFactor;
-//        reinsertFactor = entry.reinsertFactor;
-//        dimension = entry.dimension;
-//        stats.nodes = entry.stats.nodes;
-//        stats.data = entry.stats.data;
-//        stats.treeHeight = entry.stats.treeHeight;
-//
-//        for (int level = 0; level < stats.treeHeight; level++) {
-//            stats.nodesInLevel.add(entry.stats.nodesInLevel.get(level));
+    /**
+      * Retrieves a double property from the property set, validates it using the provided predicate,
+      * and returns its value. If the property is not found or invalid, falls back to a default value.
+      *
+      * @param propertySet The property set containing the properties
+      * @param key The key of the property to retrieve
+      * @param validator A predicate to validate the property value
+      * @param errorMessage The error message to throw if validation fails
+      * @return The validated double property value
+      */
+//    protected double getDoubleProperty(PropertySet propertySet, String key, Predicate<Double> validator, String errorMessage) {
+//        Object var = propertySet.getProperty(key);
+//        if (var instanceof Double) {
+//            double value = (Double) var;
+//            if (validator.test(value)) {
+//                return value;
+//            }
+//            throw new IllegalArgumentException(errorMessage);
 //        }
 //
-//
-//        //        NodeHeaderData headerData = storageManager.loadNode(headerID);
-////
-////        rootID = headerData.rootID;
-////        treeVariant = headerData.treeVariant;
-////        fillFactor = headerData.fillFactor;
-////        indexCapacity = headerData.indexCapacity;
-////        leafCapacity = headerData.leafCapacity;
-////        nearMinimumOverlapFactor = headerData.nearMinimumOverlapFactor;
-////        splitDistributionFactor = headerData.splitDistributionFactor;
-////        reinsertFactor = headerData.reinsertFactor;
-////        dimension = headerData.dimension;
-////        stats.nodes = headerData.stats.nodes;
-////        stats.data = headerData.stats.data;
-////        stats.treeHeight = headerData.stats.treeHeight;
-////
-////        for (int level = 0; level < stats.treeHeight; level++) {
-////            stats.nodesInLevel.add(headerData.stats.nodesInLevel.get(level));
-////        }
+//        logger.warn("Property '{}' not found or invalid. Using default value.", key);
+//        return getDefaultDoubleValue(key);
+//    }
+
+    /**
+      * Retrieves the default value for a given key.
+      * This method is used to provide fallback values for properties
+      * that are not found in the property set or are invalid.
+      *
+      * @param key The key of the property
+      * @return The default value for the specified key
+      */
+//    private int getDefaultIntegerValue(String key) {
+//        switch (key) {
+//            case "TreeVariant": return DEFAULT_TREE_VARIANT;
+//            case "IndexCapacity": return DEFAULT_INDEX_CAPACITY;
+//            case "LeafCapacity": return DEFAULT_LEAF_CAPACITY;
+//            case "NearMinimumOverlapFactor": return DEFAULT_NEAR_MINIMUM_OVERLAP_FACTOR;
+//            case "Dimension": return DEFAULT_DIMENSION;
+//            default: throw new IllegalArgumentException("No default value defined for key: " + key);
+//        }
+//    }
+
+    /**
+      * Retrieves the default value for a given key.
+      * This method is used to provide fallback values for properties
+      * that are not found in the property set or are invalid.
+      *
+      * @param key The key of the property
+      * @return The default value for the specified key
+      */
+//    private double getDefaultDoubleValue(String key) {
+//        switch (key) {
+//            case "FillFactor": return DEFAULT_FILL_FACTOR;
+//            case "SplitDistributionFactor": return DEFAULT_SPLIT_DISTRIBUTION_FACTOR;
+//            case "ReinsertFactor": return DEFAULT_REINSERT_FACTOR;
+//            default: throw new IllegalArgumentException("No default value defined for key: " + key);
+//        }
 //    }
 
 
+    //==========================
+    // ISpatialIndex interface
+    //===========================
 
+    /**
+       * Inserts data with document references into the RTree.
+       * This method is currently not supported - use {@link #insertData(NodeData, IShape, int)} instead.
+       *
+       * @param data  The node data to be inserted, containing the payload information
+       * @param shape The spatial shape representing the object's geometry
+       * @param id    The unique identifier for the data entry
+       * @param doc   A set of document IDs associated with the data entry
+       * @throws UnsupportedOperationException This method is not implemented - use
+       *         {@link #insertData(NodeData, IShape, int)} for data insertion
+       * @see #insertData(NodeData, IShape, int) The supported insertion method
+       */
+    @Override
+    public void insertData(NodeData data, final IShape shape, int id, HashSet<Integer> doc) {
+        throw new UnsupportedOperationException("This method is not supported. Use insertData without document parameter instead.");
+    }
+
+    protected void insertDataImpl(NodeData datum, Region region, int id, HashSet<Integer> doc) {
+        throw new UnsupportedOperationException("This method is not supported. Use the version without document parameter instead.");
+    }
+
+
+    /**
+      * Inserts data into the RTree with spatial indexing.
+      * This method serves as the main entry point for data insertion operations.
+      * It performs the following steps:
+      * 1. Validates the input shape's dimension against the tree's dimension
+      * 2. Extracts the minimum bounding rectangle (MBR) from the shape
+      * 3. Delegates to insertDataImpl for the actual insertion process
+      *
+      * @param data  The node data to be inserted, containing the payload information
+      *             that will be stored in the tree node
+      * @param shape The spatial shape representing the object's geometry. Must have
+      *             the same dimension as the RTree's configured dimension
+      * @param id    The unique identifier for the data entry. Used to reference
+      *             the object within the tree structure
+      * @throws IllegalArgumentException if the shape's dimension does not match
+      *         the tree's configured dimension
+      * @throws NullPointerException if either data or shape parameters are null
+      * @see #insertDataImpl(NodeData, Region, int)
+      */
+    @Override
+    public void insertData(final NodeData data, final IShape shape, int id) {
+        // Validate dimension early to fail fast
+        if (shape.getDimension() != dimension) {
+            throw new IllegalArgumentException("insertData: Shape has the wrong number of dimensions.");
+        }
+
+        // Extract MBR once and reuse
+        Region mbr = shape.getMBR();
+
+        // Delegate to implementation method
+        insertDataImpl(data, mbr, id);
+    }
+
+
+    /**
+       * Implementation of data insertion into the RTree.
+       * This method handles the actual insertion process by:
+       * 1. Creating a path buffer to track the insertion path
+       * 2. Reading the root node
+       * 3. Finding the appropriate leaf node
+       * 4. Performing the insertion
+       * 5. Updating tree statistics
+       *
+       * @param data The node data to be inserted into the tree
+       * @param mbr  The minimum bounding rectangle of the data being inserted.
+       *            Must have the same dimension as the tree
+       * @param id   The unique identifier for the data entry
+       * @throws IllegalArgumentException if the mbr's dimension doesn't match
+       *         the tree's configured dimension
+       * @throws InvalidPageException if there's an error reading the root node
+       */
     protected void insertDataImpl(NodeData data, Region mbr, int id) {
         assert mbr.getDimension() == dimension;
 
-        boolean[] overflowTable;
-
+        // Create path buffer to track insertion path
         Stack<Integer> pathBuffer = new Stack<>();
 
-        Node root = readNode(rootID);
+        // Read the root node
+        BaseNode root = readNode(rootID);
 
-        overflowTable = new boolean[root.level];
-        for (int cLevel = 0; cLevel < root.level; cLevel++)
-            overflowTable[cLevel] = false;
+        // Initialize overflow table based on tree height
+        boolean[] overflowTable = new boolean[root.getLevel()];
+        // No need to explicitly set to false as boolean arrays are initialized with false values
 
-        Node leaf = root.chooseSubtree(mbr, 0, pathBuffer);
+        // Find the appropriate leaf node for insertion
+        BaseNode leaf = root.chooseSubtree(mbr, 0, pathBuffer);
+
+        // Insert the data into the chosen leaf
         leaf.insertData(data, mbr, id, pathBuffer, overflowTable);
 
-        stats.data++;
+        // Update statistics
+        stats.incrementData();
     }
 
+
+    /**
+       * Inserts data into the RTree at a specific level of the tree hierarchy.
+       * This specialized insertion method provides fine-grained control over the insertion
+       * process by allowing data to be placed at a specified tree level. This is particularly
+       * useful for bulk loading and tree reorganization operations.
+       *
+       * @param data          The node data to be inserted containing the payload information
+       *                      that will be stored in the tree node
+       * @param mbr           The minimum bounding rectangle that spatially contains the data.
+       *                      Must have the same dimension as the tree's configured dimension
+       * @param id            The unique identifier for the data entry. Used to reference
+       *                      the object within the tree structure
+       * @param level         The target level in the tree where the data should be inserted.
+       *                      Level 0 represents leaf nodes, with higher values indicating
+       *                      internal nodes closer to the root
+       * @param overflowTable A boolean array tracking node overflow status at each tree level.
+       *                      Used during reinsertions and splits to prevent cascading overflows
+       * @throws IllegalArgumentException if the mbr's dimension doesn't match the tree's dimension
+       *                                 or if the specified level is invalid
+       */
+    @Override
     protected void insertDataImpl(NodeData data, Region mbr, int id, int level, boolean[] overflowTable) {
         assert mbr.getDimension() == dimension;
 
+        // Pre-allocate the path buffer with estimated capacity to reduce resizing
         Stack<Integer> pathBuffer = new Stack<>();
+        pathBuffer.ensureCapacity(stats.getTreeHeight());
 
-        Node root = readNode(rootID);
-        Node n = root.chooseSubtree(mbr, level, pathBuffer);
-        n.insertData(data, mbr, id, pathBuffer, overflowTable);
+        // Read root node once and reuse
+        BaseNode root = readNode(rootID);
+
+        // Choose the appropriate node at the specified level for insertion
+        BaseNode targetNode = root.chooseSubtree(mbr, level, pathBuffer);
+
+        // Insert the data at the chosen node
+        targetNode.insertData(data, mbr, id, pathBuffer, overflowTable);
+
+        // No need to update stats.incrementData() here as the main insertData method does it
     }
 
+
+    /**
+      * Deletes data from the RTree based on its spatial shape and ID.
+      * This method serves as the main entry point for data deletion operations.
+      * The deletion process involves:
+      * 1. Validating the input parameters
+      * 2. Finding the leaf node containing the data using the shape's MBR
+      * 3. Removing the data entry and adjusting the tree structure if needed
+      * 4. Updating tree statistics
+      *
+      * Note: The shape must exactly match the one used during insertion for
+      * the deletion to succeed. Partial overlaps are not considered matches.
+      *
+      * @param shape The spatial shape representing the object's geometry
+      * @param id    The unique identifier of the data entry to delete
+      * @return      true if the data was found and deleted, false otherwise
+      * @throws IllegalArgumentException if the shape's dimension doesn't match the tree's dimension
+      * @throws NullPointerException if shape is null
+      * @throws InvalidPageException if there's an error accessing the tree nodes
+      */
+    @Override
+    public boolean deleteData(IShape shape, int id) {
+        // Validate input parameters
+        if (shape == null) {
+            throw new NullPointerException("deleteData: Shape cannot be null.");
+        }
+
+        // Validate dimension early to fail fast
+        if (shape.getDimension() != dimension) {
+            throw new IllegalArgumentException("deleteData: Shape has the wrong number of dimensions.");
+        }
+
+        // Extract MBR once and reuse
+        Region mbr = shape.getMBR();
+
+        // Delegate to implementation method
+        return deleteDataImpl(mbr, id);
+    }
+
+
+    /**
+      * Implements the data deletion logic for the RTree.
+      * This method performs the following steps:
+      * 1. Validates the MBR dimension matches the tree's dimension
+      * 2. Creates a path buffer to track the traversal for rebalancing
+      * 3. Locates the leaf node containing the target data entry
+      * 4. Removes the entry and updates the tree structure
+      * 5. Updates tree statistics if deletion is successful
+      *
+      * @param mbr The minimum bounding rectangle of the data to delete. Must have
+      *           the same dimension as the tree's configured dimension
+      * @param id  The unique identifier of the data entry to delete
+      * @return true if the data was successfully deleted, false if the entry
+      *         was not found in the tree
+      * @throws AssertionError if the MBR dimension doesn't match the tree's dimension
+      * @throws InvalidPageException if there's an error accessing tree nodes
+      * @see #deleteData(IShape, int)
+      */
     protected boolean deleteDataImpl(final Region mbr, int id) {
         assert mbr.getDimension() == dimension;
 
-        boolean bRet = false;
+        // Track whether deletion was successful
+        boolean deleted = false;
 
+        // Create path buffer to track traversal path for potential rebalancing
         Stack<Integer> pathBuffer = new Stack<>();
+        pathBuffer.ensureCapacity(stats.getTreeHeight()); // Pre-allocate capacity to minimize resizing
 
-        Node root = readNode(rootID);
-        Leaf l = root.findLeaf(mbr, id, pathBuffer);
+        // Read root node once and reuse
+        BaseNode root = readNode(rootID);
 
-        if (l != null) {
-            l.deleteData(id, pathBuffer);
-            stats.data--;
-            bRet = true;
+        // Find the leaf containing the target data entry
+        BaseLeaf targetLeaf = root.findLeaf(mbr, id, pathBuffer);
+
+        // Perform deletion if the entry was found
+        if (targetLeaf != null) {
+            targetLeaf.deleteData(id, pathBuffer);
+            stats.decrementData();
+            deleted = true;
         }
 
-        return bRet;
+        return deleted;
     }
 
-    protected int writeNode(Node n) throws IllegalStateException {
-        Node node;
-        //NodeEntry entry = new NodeEntry();
-
-        try {
-            node = n.store();
-            //entry.node = node;
-        } catch (IOException e) {
-            System.err.println(e);
-            throw new IllegalStateException("writeNode failed with IOException");
-        }
-
-        int page;
-        if (n.identifier < 0)
-            page = IStorageManager.NewPage;
-        else
-            page = n.identifier;
-
-        try {
-            page = storageManager.storeNode(page, node); //(page, buffer);
-        } catch (InvalidPageException e) {
-            System.err.println(e);
-            throw new IllegalStateException("writeNode failed with InvalidPageException");
-        }
-
-        if (n.identifier < 0) {
-            n.identifier = page;
-            stats.nodes++;
-            int i = stats.nodesInLevel.get(n.level);
-            stats.nodesInLevel.set(n.level, i + 1);
-        }
-
-        stats.writes++;
-
-        for (INodeCommand writeNodeCommand : writeNodeCommands) {
-            writeNodeCommand.execute(n);
-        }
-
-        return page;
-    }
-
-    protected Node readNode(int id) {
-        Node nodeData;
-
-        int nodeType = -1;
-        Node n = null;
-
-        try {
-            nodeData = (Node) storageManager.loadNode(id);
-            nodeType = nodeData.type;
-
-            if (nodeType == SpatialIndex.PersistentIndex)
-                n = new Index(this, -1, 0);
-            else if (nodeType == SpatialIndex.PersistentLeaf)
-                n = new Leaf(this, -1);
-            else
-                throw new IllegalStateException("readNode failed reading the correct node type information");
-
-            n.rTree = this;
-            n.identifier = id;
-            n.load(nodeData);
-
-            stats.reads++;
-        } catch (InvalidPageException e) {
-            logger.error(e);
-            throw new IllegalStateException("readNode failed with InvalidPageException");
-        } catch (IOException e) {
-            logger.error(e);
-            throw new IllegalStateException("readNode failed with IOException");
-        }
-
-        for (INodeCommand readNodeCommand : readNodeCommands) {
-            readNodeCommand.execute(n);
-        }
-
-        return n;
-    }
-
-    protected void deleteNode(Node n) {
-        try {
-            storageManager.deleteNode(n.identifier);
-        } catch (InvalidPageException e) {
-            logger.error(e);
-            throw new IllegalStateException("deleteNode failed with InvalidPageException");
-        }
-
-        stats.nodes--;
-        int i = stats.nodesInLevel.get(n.level);
-        stats.nodesInLevel.set(n.level, i - 1);
-
-        for (INodeCommand deleteNodeCommand : deleteNodeCommands) {
-            deleteNodeCommand.execute(n);
-        }
-    }
-
-    private void rangeQuery(int type, final IShape query, final IVisitor v) {
-        rwLock.readLock();
-
-        try {
-            Stack<Node> st = new Stack<>();
-            Node root = readNode(rootID);
-
-            if (root.children > 0 && query.intersects(root.nodeMBR))
-                st.push(root);
-
-            while (!st.empty()) {
-                Node n = st.pop();
-
-                if (n.level == 0) {
-                    v.visitNode(n);
-
-                    for (int child = 0; child < n.children; child++) {
-                        boolean b;
-                        if (type == SpatialIndex.ContainmentQuery)
-                            b = query.contains(n.mbr[child]);
-                        else
-                            b = query.intersects(n.mbr[child]);
-
-                        if (b) {
-                            Data data = new Data(n.nodeData.data[child], n.mbr[child], n.identifiers[child]);
-                            v.visitData(data);
-                            stats.queryResults++;
-                        }
-                    }
-                } else {
-                    v.visitNode((INode) n);
-
-                    for (int child = 0; child < n.children; child++) {
-                        if (query.intersects(n.mbr[child])) {
-                            st.push(readNode(n.identifiers[child]));
-                        }
-                    }
-                }
-            }
-        } finally {
-            rwLock.readUnlock();
-        }
-    }
-
+    /**
+      * Returns a string representation of the RTree, including its parameters,
+      * statistics, and utilization percentage.
+      *
+      * @return A string representation of the RTree
+      */
+    @Override
     public String toString() {
-        String s = "Dimension: " + dimension + "\n" + "Fill factor: " + fillFactor + "\n" + "Index capacity: "
-                + indexCapacity + "\n" + "Leaf capacity: " + leafCapacity + "\n";
-
-        if (treeVariant == SpatialIndex.RtreeVariantRstar) {
-            s += "Near minimum overlap factor: " + nearMinimumOverlapFactor + "\n" + "Reinsert factor: "
-                    + reinsertFactor + "\n" + "Split distribution factor: " + splitDistributionFactor + "\n";
-        }
-
-        s += "Utilization: " + 100 * stats.getNumberOfData() / ((long) stats.getNumberOfNodesInLevel(0) * leafCapacity)
-                + "%" + "\n" + stats;
-
-        return s;
-    }
-
-    public String printTree() {
-        rwLock.readLock();
-
         StringBuilder sb = new StringBuilder();
-        try {
-            Stack<Node> st = new Stack<>();
-            Node root = readNode(rootID);
 
-            st.push(root);
+        // Append basic tree parameters
+        sb.append("Dimension: ").append(dimension).append('\n')
+          .append("Fill factor: ").append(fillFactor).append('\n')
+          .append("Index capacity: ").append(indexCapacity).append('\n')
+          .append("Leaf capacity: ").append(leafCapacity).append('\n');
 
-            while (!st.empty()) {
-                Node n = st.pop();
-
-                if (n.level == 0) {
-                    sb.append("Leaf: ");
-                    sb.append(n.printNode());
-                    sb.append("\n");
-                } else {
-                    sb.append("Index: ");
-                    sb.append(n.printNode());
-                    sb.append("\n");
-
-                    for (int child = 0; child < n.children; child++) {
-                        st.push(readNode(n.identifiers[child]));
-                    }
-                }
-            }
-        } finally {
-            rwLock.readUnlock();
+        // Append R*-tree specific parameters if applicable
+        if (treeVariant == SpatialIndex.RtreeVariantRstar) {
+            sb.append("Near minimum overlap factor: ").append(nearMinimumOverlapFactor).append('\n')
+              .append("Reinsert factor: ").append(reinsertFactor).append('\n')
+              .append("Split distribution factor: ").append(splitDistributionFactor).append('\n')
+              .append("Alpha distribution: ").append(alphaDistribution).append('\n');
         }
+
+        // Calculate and append utilization percentage, avoiding division by zero
+        long leafNodes = stats.getNumberOfNodesInLevel(0);
+        String utilization = (leafNodes > 0)
+            ? String.format("%.1f%%", 100.0 * stats.getNumberOfData() / ((double) leafNodes * leafCapacity))
+            : "N/A";
+        sb.append("Utilization: ").append(utilization).append('\n')
+          .append(stats);
 
         return sb.toString();
     }
 
-    class NNComparator implements INearestNeighborComparator {
-        public double getMinimumDistance(IShape query, IEntry e) {
-            IShape s = e.getShape();
-            return query.getMinimumDistance(s);
-        }
+    //===========================
+    // Bulk loading methods
+    //===========================
+    // New method to store pseudo-nodes for bulk loading
+    //ArrayList<BulkLoader.Record> pseudoNodes = new ArrayList<>();
+
+    /**
+      * Stores a data entry for bulk loading into the RTree.
+      * This method temporarily stores spatial data entries in a collection
+      * that will be used later during the bulk loading process. Bulk loading
+      * is more efficient than sequential insertions when loading large amounts
+      * of data into an empty tree.
+      *
+      * The stored entries will be processed by the bulk loading algorithm
+      * (e.g., STR - Sort-Tile-Recursive) when {@link #bulkLoadRTree(BulkLoadMethod)}
+      * is called.
+      *
+      * @param data   The node data containing the payload information to be stored
+      * @param region The spatial region representing the data entry's geometry.
+      *              Must have the same dimension as the RTree
+      * @param id     The unique identifier for the entry. Used to reference
+      *              the object within the tree structure
+      * @see #bulkLoadRTree(BulkLoadMethod)
+      * @see BulkLoadMethod#BLM_STR
+      */
+    public void storePseudoNodes(NodeData data, Region region, int id) {
+        pseudoNodes.add(new Data(data, region, id));
     }
 
-    class ValidateEntry {
-        Region parentMBR;
-        Node node;
+    /**
+      * Performs bulk loading of the RTree using the specified method.
+      * Bulk loading is more efficient than sequential insertion when loading large amounts of data
+      * into an empty tree. Currently supports the STR (Sort-Tile-Recursive) algorithm, which:
+      * 1. Sorts the data along each dimension
+      * 2. Partitions the sorted data into tiles
+      * 3. Recursively builds tree levels bottom-up
+      *
+      * @param bulkLoadMethod The bulk loading algorithm to use (currently only BLM_STR is supported)
+      * @throws IllegalArgumentException if an unsupported bulk load method is specified
+      * @throws IllegalStateException if called when pseudoNodes collection is empty
+      * @see BulkLoadMethod#BLM_STR
+      * @see #storePseudoNodes(NodeData, Region, int) for adding data before bulk loading
+      */
+    public void bulkLoadRTree(BulkLoadMethod bulkLoadMethod) {
+        // Calculate effective node capacities based on fill factor
+        int effectiveIndexCapacity = (int) Math.floor(indexCapacity * fillFactor);
+        int effectiveLeafCapacity = (int) Math.floor(leafCapacity * fillFactor);
 
-        ValidateEntry(Region r, Node pNode) {
-            parentMBR = r;
-            node = pNode;
-        }
-    }
-
-    class Data implements IData {
-        int id;
-        Region shape;
-        NodeData data;
-
-        Data(NodeData data, Region mbr, int id) {
-            this.id = id;
-            shape = mbr;
-            this.data = data;
-        }
-
-        public int getIdentifier() {
-            return id;
-        }
-
-        public IShape getShape() {
-            return new Region(shape);
+        if (pseudoNodes.isEmpty()) {
+            logger.warn("bulkLoadRTree: No data to load into the tree.");
+            return;
         }
 
-        public NodeData getData() {
-            //byte[] data = new byte[this.data.length];
-            //System.arraycopy(this.data, 0, data, 0, this.data.length);
-            return data;
-        }
+        if (bulkLoadMethod == BulkLoadMethod.BLM_STR) {
+            BulkLoader bulkLoader = new BulkLoader();
+            bulkLoader.bulkLoadUsingSTR(this, pseudoNodes, effectiveIndexCapacity, effectiveLeafCapacity);
 
-        @Override
-        public String toString() {
-            return "Data [m_id=" + id + ", m_shape=" + shape + ", m_pData=" + Arrays.toString(data.data) + "]";
-        }
-
-    }
-
-
-     /** **********************************************************************************
-     *                                  IR Constructor
-     * ********************************************************************************** */
-
-    public ArrayList<WeightEntry> ir(IStore ds, InvertedFile invertedFile) {
-        Node n = readNode(rootID);
-
-        return irTraversal(ds, invertedFile, n);
-    }
-
-    private ArrayList<WeightEntry> irTraversal(IStore ds, InvertedFile invertedFile, Node n) {
-        if (n.level == 0) {
-            invertedFile.create(n.identifier);
-
-            int child;
-            for (child = 0; child < n.children; child++) {
-                int docID = n.identifiers[child];
-
-                ArrayList<WeightEntry> document = ds.read(docID).weights;
-                if (document == null) { // TODO DELETE THIS
-                    System.out.println("Can't find document " + docID);
-                    System.exit(-1);
-                }
-                invertedFile.addDocument(n.identifier, docID, document);
-            }
-            ArrayList<WeightEntry> pseudoDoc = invertedFile.store(n.identifier);
-
-            return pseudoDoc;
-
+            // Clear pseudoNodes collection to free memory after bulk loading
+            pseudoNodes.clear();
+            pseudoNodes.trimToSize();
         } else {
-
-            invertedFile.create(n.identifier);
-            logger.debug("Processing index node: {}", n.identifier);
-
-            int child;
-            for (child = 0; child < n.children; child++) {
-                Node nn = readNode(n.identifiers[child]);
-                ArrayList<WeightEntry> pseudoDoc = irTraversal(ds, invertedFile, nn);
-                int docID = n.identifiers[child];
-
-                if (pseudoDoc == null) {
-                    System.out.println("Can't find document " + docID);
-                    System.exit(-1);
-
-                }
-                invertedFile.addDocument(n.identifier, docID, pseudoDoc);
-            }
-
-            ArrayList<WeightEntry> pseudoDoc = invertedFile.store(n.identifier);
-
-            return pseudoDoc;
+            logger.error("bulkLoadRTree: Unsupported bulk load method: {}", bulkLoadMethod);
+            throw new IllegalArgumentException("bulkLoadRTree: Unsupported bulk load method: " + bulkLoadMethod);
         }
     }
 
-    public ArrayList<ArrayList<WeightEntry>>  cirClusterEnhance(HashMap<Integer, Integer> clusterTree, IStore ds, InvertedFile invertedFile) {
-        Node n = readNode(rootID);
-        //tempHashMap = new HashMap(invertedFile.getInvertedLists());//AbstractDocumentStore
-        return cirClusterTraversal(clusterTree, ds, invertedFile, n);
-    }
-
-    private ArrayList<ArrayList<WeightEntry>> cirClusterTraversal(HashMap<Integer, Integer> clusterTree, IStore ds, InvertedFile invertedFile, Node n) {
-        //invertedFile.setInvertedLists(tempHashMap); //FIX
-        if (n.level == 0) {
-            invertedFile.create(n.identifier);
-
-            int child;
-            for (child = 0; child < n.children; child++) {
-                int docID = n.identifiers[child];
-
-                ArrayList<WeightEntry> document = ds.read(docID).weights;
-                if (document == null) {
-                    logger.error("Couldn't find document {}", docID);
-                    System.exit(-1);
-                }
-
-                Integer var = clusterTree.get(docID);
-                if (var == null) {
-                    logger.error("Couldn't find cluster for {}", docID);
-                    System.exit(-1);
-                }
-                int cluster = var;
-                logger.debug("Adding DOC => nodeID: {} docID: {} DOC: {} Cluster: {}", n.identifier, docID, document, cluster);
-                invertedFile.addDocument(n.identifier, docID, document, cluster);
-            }
-            ArrayList<ArrayList<WeightEntry>> pseudoDoc = invertedFile.storeClusterEnhance(n.identifier);
-            //tempHashMap = new HashMap(invertedFile.getInvertedLists()); // FIX
-            return pseudoDoc;
-        } else {
-            invertedFile.create(n.identifier);
-            logger.debug("Processing index node: {}", n.identifier);
-
-            int child;
-            for (child = 0; child < n.children; child++) {
-                Node nn = readNode(n.identifiers[child]);
-                //tempHashMap = new HashMap(invertedFile.getInvertedLists()); // FIX
-                ArrayList<ArrayList<WeightEntry>> pseudoDoc = cirClusterTraversal(clusterTree, ds, invertedFile, nn);
-                int docID = n.identifiers[child];
-
-                if (pseudoDoc == null) {
-                    logger.error("Couldn't find document {}", docID);
-                    System.exit(-1);
-
-                }
-
-                for (int i = 0; i < pseudoDoc.size(); i++) {
-                    if (pseudoDoc.get(i).isEmpty())
-                        continue;
-                    invertedFile.addDocument(n.identifier, docID, pseudoDoc.get(i), i);
-                    logger.debug("Adding inner DOC: {} - NodeID: {}", docID, n.identifier);
-                }
-            }
-            ArrayList<ArrayList<WeightEntry>> pseudoDoc = invertedFile.storeClusterEnhance(n.identifier);
-            //tempHashMap = new HashMap(invertedFile.getInvertedLists()); // FIX
-            return pseudoDoc;
-        }
-    }
-
-    public void lkt(InvertedFile invertedFile, Query q, int topk) throws Exception {
-        PriorityQueue<NNEntry> queue = new PriorityQueue<>(100, new NNEntryComparator());
-        RtreeEntry e = new RtreeEntry(rootID, false);
-        queue.add(new NNEntry(e, 0.0));
-
-        int count = 0;
-        double knearest = 0.0;
-        while (!queue.isEmpty()) {
-            NNEntry first = queue.poll();
-            e = (RtreeEntry) first.node;
-
-            numOfVisitedNodes++;
-
-            if (e.isLeafEntry) {
-                if (count >= topk && first.cost > knearest)
-                    break;
-
-                count++;
-                System.out.println(e.getIdentifier() + "," + first.cost);
-                knearest = first.cost;
-            } else {
-                Node n = readNode(e.getIdentifier());
-
-                HashMap<Integer, Double> filter;
-
-                invertedFile.load(n.identifier);
-                if (numOfClusters != 0)
-                    filter = invertedFile.rankingSumClusterEnhance(q.keywords, q.keywordWeights);
-                else
-                    filter = invertedFile.rankingSum((ArrayList<Integer>) q.keywords);
-
-                for (int child = 0; child < n.children; child++) {
-                    double irscore;
-                    Double var = filter.get(n.identifiers[child]);
-                    if (var == null)
-                        continue;
-                    else
-                        irscore = var;
-
-                    if (n.level == 0) {
-                        e = new RtreeEntry(n.identifiers[child], true);
-                    } else {
-                        e = new RtreeEntry(n.identifiers[child], false);
-                    }
-                    double mind = combinedScore(n.mbr[child].getMinimumDistance(q.location), irscore);
-
-                    queue.add(new NNEntry(e, mind));
-
-                }
-            }
-        }
-
-    }
-
-    public double combinedScore(double spatial, double ir) {
-        double spatialCost = spatial / datasetParameters.maxD;
-        double keywordMismatchCost = (1 - ir);
-
-        if (spatialCost < 0)
-            spatialCost = 0;
-        if (keywordMismatchCost < 0)
-            keywordMismatchCost = 0;
-
-        double totalCost = alphaDistribution * spatialCost + (1 - alphaDistribution) * keywordMismatchCost;
-//		System.out.println(totalCost + " " + spatialCost + " " + keywordMismatchCost);
-
-        return totalCost;
-    }
-
-    public int getIO() {
-        return storageManager.getIO();
-    }
+    //TODO EXPERIMENTAL
+//    public void bulkLoadIRTree(BulkLoadMethod bulkLoadMethod, int indexCapacity, int leafCapacity, IStore documentStore, IDocumentIndex invertedList) {
+//        int index = (int) Math.floor(indexCapacity * fillFactor);
+//        int leaf = (int) Math.floor(leafCapacity * fillFactor);
+//
+//        if(bulkLoadMethod == BulkLoadMethod.BLM_STR) {
+//            BulkLoadSTR_IR bl = new BulkLoadSTR_IR();
+//            bl.bulkLoadUsingSTR(this, pseudoNodes, documentStore, invertedList, index, leaf);
+//        } else {
+//            logger.error("createAndBulkLoadNewRTree: Unknown bulk load method.");
+//            throw new IllegalArgumentException("createAndBulkLoadNewRTree: Unknown bulk load method.");
+//        }
+//    }
 
 
 }
-
