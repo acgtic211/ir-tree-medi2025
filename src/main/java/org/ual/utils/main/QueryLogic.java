@@ -9,11 +9,16 @@ import org.ual.querytype.AggregateSKNNQuery;
 import org.ual.querytype.SKNNQuery;
 //import org.ual.querytype.knn.TopkKnnQuery;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatialindex.rtree.RTree;
-import org.ual.spatialindex.rtreeenhanced.RTreeEnhanced;
+import org.ual.spatialindex.rtreebase.BaseRTree;
+import org.ual.spatialindex.rtreelegacy.RTree;
+import org.ual.spatialindex.rtreeenhancedlegacy.RTreeEnhanced;
 import org.ual.spatialindex.spatialindex.ISpatioTextualIndex;
+import org.ual.spatiotextualindex.cdirtree.CDIRTree;
+import org.ual.spatiotextualindex.cirtree.CIRTree;
 import org.ual.spatiotextualindex.dirtree.DIRTree;
+import org.ual.spatiotextualindex.dirtree.DIRTreeNEW;
 import org.ual.spatiotextualindex.irtree.IRTree;
+import org.ual.spatiotextualindex.irtree.IRTreeNEW;
 import org.ual.utils.ResultQueryTotal;
 import org.ual.utils.io.QueryResultWriter;
 import org.ual.utils.stats.QueryStats;
@@ -150,7 +155,7 @@ public class QueryLogic {
         logger.info("Processing and Evaluating queries Aggregate Queries:");
         //ArrayList<ResultQueryCost> results = new ArrayList<>();
 
-        long startTime = System.currentTimeMillis();    // Start time
+        long startTime = System.nanoTime();    // Start time
 
         // Loop through the aggregate query types
         for(AggregateQueryType aggregateQry : aggregateQueryTypes) {
@@ -217,8 +222,10 @@ public class QueryLogic {
             }
             statisticsLogic.queriesStats.put(aggregateQry.toString(), queryStats);
         }
-        long totalTime = System.currentTimeMillis() - startTime;    // Total time
-        logger.info("All aggregate queries done in {} ms", totalTime);
+
+        long endTime = System.nanoTime();    // End time
+        double totalTime = (endTime - startTime) / 1_000_000.0;    // Total time
+        logger.info("All aggregate queries done in {}%.3f ms", totalTime);
 
 //        memTimes.add(totalTime);
 //
@@ -260,13 +267,33 @@ public class QueryLogic {
         statsData.queryType = queryType.toString();
 
         // Choose between Rtree (for IR and CIR) and RtreeEnhanced (for DIR and CDIR)
+//        ISpatioTextualIndex tree;
+//        if(IndexLogic.spatialIndex instanceof RTree) {
+//            RTree.alphaDistribution = alphaDistribution;
+//            tree = new IRTree((RTree) IndexLogic.spatialIndex);
+//        } else {
+//            RTreeEnhanced.alphaDistribution = alphaDistribution;
+//            tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
+//        }
+
         ISpatioTextualIndex tree;
         if(IndexLogic.spatialIndex instanceof RTree) {
             RTree.alphaDistribution = alphaDistribution;
             tree = new IRTree((RTree) IndexLogic.spatialIndex);
-        } else {
+        } else if(IndexLogic.spatialIndex instanceof RTreeEnhanced) {
             RTreeEnhanced.alphaDistribution = alphaDistribution;
             tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
+        } else if(IndexLogic.spatialIndex instanceof IRTreeNEW) {
+            tree = (IRTreeNEW) IndexLogic.spatialIndex;
+            //((IRTreeNEW)tree).setAlphaDistribution((float) alphaDistribution);
+        } else if(IndexLogic.spatialIndex instanceof DIRTreeNEW) {
+            tree = (DIRTreeNEW) IndexLogic.spatialIndex;
+        } else if(IndexLogic.spatialIndex instanceof CIRTree) {
+            tree = (CIRTree) IndexLogic.spatialIndex;
+        } else if(IndexLogic.spatialIndex instanceof CDIRTree) {
+            tree = (CDIRTree) IndexLogic.spatialIndex;
+        } else {
+            throw new IllegalArgumentException("Unsupported spatial index type: " + IndexLogic.spatialIndex.getClass().getName());
         }
 
         // 1. Generate queries (Keep outside to not measure creation time)
@@ -277,7 +304,7 @@ public class QueryLogic {
         //List<AggregateSKNNQuery> gnnkQueries = queryGenerator.generateGNNKQuery(numberOfQueries, groupSize, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage, aggregator);
         //List<AggregateSKNNQuery> sgnnkQueries = queryGenerator.generateSGNNKQuery(numberOfQueries, groupSize, mPercentage, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage, aggregator);
 
-        long startTime = System.currentTimeMillis();
+        long startTime = System.nanoTime();
         double totalCost = 0; // It doesn't keep track of MSGNNK cost - too much extra work
         double spatialCost = 0;
         double irCost = 0;
@@ -386,11 +413,13 @@ public class QueryLogic {
         }
 
         //QueryResultWriter resultWriter = new QueryResultWriter();
+        long endTime = System.nanoTime();
 
-        long totalTime = System.currentTimeMillis() - startTime;
+        // Convert nanoseconds to milliseconds with decimal precision
+        double totalTime = (endTime - startTime) / 1_000_000.0;
 
-        int averageTime = (int) (totalTime / numberOfQueries);
-        int averageFileIO = (tree.getIO() + IndexLogic.invertedFile.getIO()) / numberOfQueries;
+        double averageTime = (totalTime / numberOfQueries);
+        //int averageFileIO = (tree.getIO() + IndexLogic.invertedFile.getIO()) / numberOfQueries;   // TODO DEPRECATING DISK IO
         double averageNodesVisited = tree.getVisitedNodes() * 1.0 / numberOfQueries; //numOfVisitedNodes
         double averageSpatialCost = spatialCost / numberOfQueries;
         double averageIRCost = irCost / numberOfQueries;    // TODO CHECK THIS
@@ -408,10 +437,11 @@ public class QueryLogic {
 
 
         logger.debug("Average time millisecond: {}", averageTime);
-        logger.debug("Average total IO: {}", averageFileIO);
+        //logger.debug("Average total IO: {}", averageFileIO);
 //			System.out.println("Average tree IO: " + tree.getIO() * 1.0 / count);
 //			System.out.println("Average inverted index IO: " + ivIO * 1.0 / count);
-        logger.printf(Level.INFO,"TotalTime= %dms avgT= %dms avgIO= %d avgSpatCost= %.6f avgIRCost= %.6f", totalTime, averageTime, averageFileIO, averageSpatialCost, averageIRCost);
+        //logger.printf(Level.INFO,"TotalTime= %dms avgT= %dms avgIO= %d avgSpatCost= %.6f avgIRCost= %.6f", totalTime, averageTime, averageFileIO, averageSpatialCost, averageIRCost);
+        logger.printf(Level.INFO,"TotalTime= %.4fms avgT= %.4fms avgSpatCost= %.6f avgIRCost= %.6f", totalTime, averageTime, averageSpatialCost, averageIRCost);
 
         statsData.totalTime = totalTime;
         statsData.averageTime = averageTime;
@@ -431,7 +461,7 @@ public class QueryLogic {
         // Query evaluation
         logger.info("Evaluating queries with variable paremeters...");
 
-        long startTime = System.currentTimeMillis();
+        long startTime = System.nanoTime();
         for(RangeQueryType rangeQry : rangeQueryTypes) {
             logger.info("Processing range query: {}", rangeQry.toString());
             QueryStats queryStats = new QueryStats(rangeQry.toString());
@@ -471,7 +501,8 @@ public class QueryLogic {
             }
             statisticsLogic.queriesStats.put(rangeQry.toString(), queryStats);
         }
-        long totalTime = System.currentTimeMillis() - startTime;
+        long endTime = System.nanoTime();
+        double totalTime = (endTime - startTime) / 1_000_000.0;
         logger.info("All range queries done in {} ms", totalTime);
     }
 
@@ -499,13 +530,33 @@ public class QueryLogic {
         statsData.queryType = queryType.toString();
 
         // Choose between Rtree (for IR and CIR) and RtreeEnhanced (for DIR and CDIR)
+//        ISpatioTextualIndex tree;
+//        if(IndexLogic.spatialIndex instanceof RTree) {
+//            RTree.alphaDistribution = alphaDistribution;
+//            tree = new IRTree((RTree) IndexLogic.spatialIndex);
+//        } else {
+//            RTreeEnhanced.alphaDistribution = alphaDistribution;
+//            tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
+//        }
+
         ISpatioTextualIndex tree;
         if(IndexLogic.spatialIndex instanceof RTree) {
             RTree.alphaDistribution = alphaDistribution;
             tree = new IRTree((RTree) IndexLogic.spatialIndex);
-        } else {
+        } else if(IndexLogic.spatialIndex instanceof RTreeEnhanced) {
             RTreeEnhanced.alphaDistribution = alphaDistribution;
             tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
+        } else if(IndexLogic.spatialIndex instanceof IRTreeNEW) {
+            tree = (IRTreeNEW) IndexLogic.spatialIndex;
+            //((IRTreeNEW)tree).setAlphaDistribution((float) alphaDistribution);
+        } else if(IndexLogic.spatialIndex instanceof DIRTreeNEW) {
+            tree = (DIRTreeNEW) IndexLogic.spatialIndex;
+        } else if(IndexLogic.spatialIndex instanceof CIRTree) {
+            tree = (CIRTree) IndexLogic.spatialIndex;
+        } else if(IndexLogic.spatialIndex instanceof CDIRTree) {
+            tree = (CDIRTree) IndexLogic.spatialIndex;
+        } else {
+            throw new IllegalArgumentException("Unsupported spatial index type: " + IndexLogic.spatialIndex.getClass().getName());
         }
 
         // 1. Generate queries (Keep outside to not measure creation time)
@@ -515,7 +566,7 @@ public class QueryLogic {
         SKNNQueryGenerator queryGenerator = new SKNNQueryGenerator(ramdomSeed, parameters);
         List<SKNNQuery> brskQueries = queryGenerator.generateBooleanRangeQueries(numberOfQueries, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);
 
-        long startTime = System.currentTimeMillis();
+        long startTime = System.nanoTime();
 
         // Check if the query type is BRSK
         if (rangeQueryType == RangeQueryType.BRSK) {
@@ -536,10 +587,12 @@ public class QueryLogic {
             }
         }
 
-        long totalTime = System.currentTimeMillis() - startTime;
+        long endTime = System.nanoTime();
+        double totalTime = (endTime - startTime) / 1_000_000.0;
 
-        int averageTime = (int) (totalTime / numberOfQueries);
-        int averageFileIO = (tree.getIO() + IndexLogic.invertedFile.getIO()) / numberOfQueries;
+        //int averageTime = (int) (totalTime / numberOfQueries);
+        double averageTime = (totalTime / numberOfQueries);
+        //int averageFileIO = (tree.getIO() + IndexLogic.invertedFile.getIO()) / numberOfQueries;
         double averageNodesVisited = tree.getVisitedNodes() * 1.0 / numberOfQueries; //numOfVisitedNodes
 
 
@@ -550,9 +603,10 @@ public class QueryLogic {
             resultWriter.writeToDisk(resultsDirectoryPath, "[" + rangeQueryType.toString() + "]" + queryType.toString());
         }
 
-        logger.debug("Average time millisecond: {}", averageTime);
-        logger.debug("Average total IO: {}", averageFileIO);
-        logger.printf(Level.INFO, "TotalTime= %dms avgT= %dms avgIO= %d", totalTime, averageTime, averageFileIO);
+        logger.debug("Average time millisecond: {}%.3f", averageTime);
+        //logger.debug("Average total IO: {}", averageFileIO);
+        //logger.printf(Level.INFO, "TotalTime= %dms avgT= %dms avgIO= %d", totalTime, averageTime, averageFileIO);
+        logger.printf(Level.INFO, "TotalTime= %.4fms avgT= %.4fms", totalTime, averageTime);
 
         statsData.totalTime = totalTime;
         statsData.averageTime = averageTime;
@@ -634,7 +688,7 @@ public class QueryLogic {
         // Query evaluation
         logger.info("Evaluating queries with variable paremeters...");
 
-        long startTime = System.currentTimeMillis();
+        long startTime = System.nanoTime();
         for(KnnQueryType knnQry : knnQueryTypes) {
             logger.info("Processing kNN query: {}", knnQry.toString());
             QueryStats queryStats = new QueryStats(knnQry.toString());
@@ -674,8 +728,9 @@ public class QueryLogic {
             }
             statisticsLogic.queriesStats.put(knnQry.toString(), queryStats);
         }
-        long totalTime = System.currentTimeMillis() - startTime;
-        logger.info("kNN queries evaluation done in {} ms", totalTime);
+        long endTime = System.nanoTime();
+        double totalTime = (endTime - startTime) / 1_000_000.0;
+        logger.info("kNN queries evaluation done in {}%.3f ms", totalTime);
     }
 
 //    public void processKnnQuery(KnnQueryType[] knnQueryTypes) {
@@ -713,13 +768,33 @@ public class QueryLogic {
         statsData.queryType = knnQueryType.toString();
 
         // Choose between Rtree (for IR and CIR) and RtreeEnhanced (for DIR and CDIR)
+//        ISpatioTextualIndex tree;
+//        if(IndexLogic.spatialIndex instanceof RTree) {
+//            RTree.alphaDistribution = alphaDistribution;
+//            tree = new IRTree((RTree) IndexLogic.spatialIndex);
+//        } else {
+//            RTreeEnhanced.alphaDistribution = alphaDistribution;
+//            tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
+//        }
+
         ISpatioTextualIndex tree;
         if(IndexLogic.spatialIndex instanceof RTree) {
             RTree.alphaDistribution = alphaDistribution;
             tree = new IRTree((RTree) IndexLogic.spatialIndex);
-        } else {
+        } else if(IndexLogic.spatialIndex instanceof RTreeEnhanced) {
             RTreeEnhanced.alphaDistribution = alphaDistribution;
             tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
+        } else if(IndexLogic.spatialIndex instanceof IRTreeNEW) {
+            tree = (IRTreeNEW) IndexLogic.spatialIndex;
+            //((IRTreeNEW)tree).setAlphaDistribution((float) alphaDistribution);
+        } else if(IndexLogic.spatialIndex instanceof DIRTreeNEW) {
+            tree = (DIRTreeNEW) IndexLogic.spatialIndex;
+        } else if(IndexLogic.spatialIndex instanceof CIRTree) {
+            tree = (CIRTree) IndexLogic.spatialIndex;
+        } else if(IndexLogic.spatialIndex instanceof CDIRTree) {
+            tree = (CDIRTree) IndexLogic.spatialIndex;
+        } else {
+            throw new IllegalArgumentException("Unsupported spatial index type: " + IndexLogic.spatialIndex.getClass().getName());
         }
 
         // 1. Generate queries (Keep outside to not measure creation time)
@@ -730,7 +805,7 @@ public class QueryLogic {
         //List<SKNNQuery> bkskQueries = queryGenerator.generateBooleanKNNQueries(numberOfQueries, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);
         //List<SKNNQuery> tkskQueries = queryGenerator.generateTopKNNQueries(numberOfQueries, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);
 
-        long startTime = System.currentTimeMillis();
+        long startTime = System.nanoTime();
 
         // Check if the query type is BRSK
         if (knnQueryType == KnnQueryType.BkSK) {
@@ -769,10 +844,11 @@ public class QueryLogic {
             }
         }
 
-        long totalTime = System.currentTimeMillis() - startTime;
+        long endTime = System.nanoTime();
+        double totalTime = (endTime - startTime) / 1_000_000.0;
 
-        int averageTime = (int) (totalTime / numberOfQueries);
-        int averageFileIO = (tree.getIO() + IndexLogic.invertedFile.getIO()) / numberOfQueries;
+        double averageTime = (totalTime / numberOfQueries);
+        //int averageFileIO = (tree.getIO() + IndexLogic.invertedFile.getIO()) / numberOfQueries;
         double averageNodesVisited = tree.getVisitedNodes() * 1.0 / numberOfQueries; //numOfVisitedNodes
 
 
@@ -784,8 +860,9 @@ public class QueryLogic {
         }
 
         logger.debug("Average time millisecond: {}", averageTime);
-        logger.debug("Average total IO: {}", averageFileIO);
-        logger.printf(Level.INFO, "TotalTime= %dms avgT= %dms avgIO= %d", totalTime, averageTime, averageFileIO);
+        //logger.debug("Average total IO: {}", averageFileIO);
+        //logger.printf(Level.INFO, "TotalTime= %dms avgT= %dms avgIO= %d", totalTime, averageTime, averageFileIO);
+        logger.printf(Level.INFO, "TotalTime= %.4fms avgT= %.4fms", totalTime, averageTime);
 
         statsData.totalTime = totalTime;
         statsData.averageTime = averageTime;

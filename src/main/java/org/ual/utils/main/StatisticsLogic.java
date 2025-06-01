@@ -3,7 +3,6 @@ package org.ual.utils.main;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.ual.utils.ResultQueryTotal;
-import org.ual.utils.io.StatisticsResultWriter;
 import org.ual.utils.stats.QueryStats;
 import org.ual.utils.stats.QueryStatsData;
 
@@ -30,6 +29,9 @@ public class StatisticsLogic {
     public static long maxMemoryUsage = 0;
     private static boolean monitoring = false;
     private static Thread memoryMonitorThread;
+    // Elapsed time tracking
+    private static long startTime = 0;
+    private static long elapsedTime = 0;
 
     private static final Logger logger = LogManager.getLogger(StatisticsLogic.class);
 
@@ -115,6 +117,43 @@ public class StatisticsLogic {
 
 
     /**
+     * Start measuring elapsed time
+     */
+    public static void startTimeMeasurement() {
+        startTime = System.nanoTime();
+    }
+
+    /**
+     * Stop measuring elapsed time and return the elapsed time in milliseconds
+     * @return elapsed time in milliseconds
+     */
+    public static long stopTimeMeasurement() {
+        if (startTime == 0) {
+            logger.warn("Time measurement was not started properly");
+            return 0;
+        }
+        elapsedTime = System.nanoTime() - startTime;
+        startTime = 0;
+        return elapsedTime / 1_000_000; // Convert nanoseconds to milliseconds
+    }
+
+    /**
+     * Get the last measured elapsed time in milliseconds
+     * @return elapsed time in milliseconds
+     */
+    public static long getElapsedTimeMillis() {
+        return elapsedTime / 1_000_000;
+    }
+
+    /**
+     * Get the last measured elapsed time in nanoseconds
+     * @return elapsed time in nanoseconds
+     */
+    public static long getElapsedTimeNanos() {
+        return elapsedTime;
+    }
+
+    /**
      * Write the stats of the queries results in the metrics directory, int txt and csv format
      */
     public void writeResults() {
@@ -160,7 +199,7 @@ public class StatisticsLogic {
             out.println("");
             for (QueryStatsData resultData : qryData) {
                 out.println("Parameter: " + resultData.queryType + " - Value: " + resultData.value);
-                out.printf("[%s] totalTime= %dms | avgTime= %dms | avgNodesVisited= %f | avgSpatCost= %.6f | avgIRCost= %.6f \n",
+                out.printf("[%s] totalTime= %.4fms | avgTime= %.4fms | avgNodesVisited= %f | avgSpatCost= %.6f | avgIRCost= %.6f \n",
                         resultData.queryType, resultData.totalTime, resultData.averageTime, resultData.averageNodesVisited, resultData.averageSpatialCost,
                         resultData.averageIRCost);
                 out.println("");

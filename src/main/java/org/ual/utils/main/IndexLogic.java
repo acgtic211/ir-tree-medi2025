@@ -5,21 +5,25 @@ import org.apache.logging.log4j.Logger;
 import org.ual.algorithm.kmean.KMean;
 import org.ual.build.*;
 import org.ual.document.WeightCompute;
-import org.ual.documentindex.InvertedFile;
+import org.ual.documentindex.ArrayListInvertedFileIndex;
+import org.ual.documentindex.IDocumentIndex;
+import org.ual.documentindex.HashMapInvertedFileIndex;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatialindex.rtree.RTree;
-import org.ual.spatialindex.rtreeenhanced.RTreeEnhanced;
+import org.ual.spatialindex.rtreelegacy.RTree;
+import org.ual.spatialindex.rtreeenhancedlegacy.RTreeEnhanced;
 import org.ual.spatialindex.spatialindex.ISpatialIndex;
+import org.ual.spatialindex.spatialindex.SpatialIndex;
 import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.spatialindex.storage.HashMapDocumentStore;
 import org.ual.spatialindex.storage.TreeMapDocumentStore;
+import org.ual.spatiotextualindex.dirtree.DIRTree;
 
 import java.util.HashMap;
 
 public class IndexLogic {
     static AbstractDocumentStore weightIndex;
     public static ISpatialIndex spatialIndex;
-    static InvertedFile invertedFile;
+    static IDocumentIndex invertedFile;
     static HashMap<Integer, Integer> clusterTree;
     DatasetParameters datasetParameters;
 
@@ -29,8 +33,16 @@ public class IndexLogic {
 
     public IndexLogic(StatisticsLogic statisticsLogic, DatasetParameters datasetParameters) {
         this.datasetParameters = datasetParameters;
-        invertedFile = new InvertedFile();
+        //invertedFile = new ArrayListInvertedFileIndex();
         this.statisticsLogic = statisticsLogic;
+    }
+
+    //TODO: remove this constructor
+    public IndexLogic(ISpatialIndex spatialIndex, IDocumentIndex documentIndex, StatisticsLogic statisticsLogic, DatasetParameters datasetParameters) {
+        IndexLogic.spatialIndex = spatialIndex;
+        IndexLogic.invertedFile = documentIndex;
+        this.statisticsLogic = statisticsLogic;
+        this.datasetParameters = datasetParameters;
     }
 
     /********************************************************************************************************************
@@ -91,7 +103,8 @@ public class IndexLogic {
 
         // 2. Build the IRTree index with spatio-textual data
         logger.info("Creating IR-Tree");
-        invertedFile = BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex);
+        //invertedFile = BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex);
+        BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex, invertedFile);
         logger.info("Done");
     }
 
@@ -102,7 +115,8 @@ public class IndexLogic {
 
         // 2. Build the IRTree index with spatio-textual data
         logger.info("Creating IR-Tree based on Bulk Loading R-Tree");
-        invertedFile = BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex);
+        //invertedFile = BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex);
+        BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex, invertedFile);
         logger.info("Done");
     }
 
@@ -110,9 +124,11 @@ public class IndexLogic {
         // Build Enhanced RTree index with location data
         createEnhancedRtree(fanout, fillFactor, dimension, maxWord, betaArea);
 
+        DIRTree.alphaDistribution = 0.5;
         // Build DIRTree index with spatio-textual data
         logger.info("Creating DIR-Tree");
-        invertedFile = BuildDIRTree.buildTreeDIR((RTreeEnhanced) spatialIndex, weightIndex);
+        //invertedFile = BuildDIRTree.buildTreeDIR((RTreeEnhanced) spatialIndex, weightIndex);
+        BuildDIRTree.buildTreeDIR((RTreeEnhanced) spatialIndex, weightIndex, invertedFile);
         logger.info("Done");
     }
 
@@ -132,6 +148,7 @@ public class IndexLogic {
     public void createCDIRtree(int fanout, double fillFactor, int dimension, int maxWord, double betaArea, int numClusters, int numMoves) {
         // Calculate cluster file with Kmean
         createClusterTree(numClusters, numMoves);
+        DIRTree.alphaDistribution = 0.5;
 
         // Build Enhanced RTree index with location data
         createEnhancedRtree(fanout, fillFactor, dimension, maxWord, betaArea);
@@ -143,6 +160,56 @@ public class IndexLogic {
     }
 
 
+    public void createHashMapTextualIndex(int numberOfClusters) {
+        logger.info("Initializing document index using HashMap");
+        invertedFile = new HashMapInvertedFileIndex(numberOfClusters);
+    }
+
+    public void createArrayListTextualIndex() {
+        logger.info("Initializing document index using ArrayList");
+        invertedFile = new ArrayListInvertedFileIndex();
+    }
+    
+    //==============================================================================================================================
+    //==============================================================================================================================
+    //==============================================================================================================================
+    
+
+    public void createIRtreeNEW(int fanout, double fillFactor, int dimension) {
+        logger.info("Creating IR-Tree");
+        spatialIndex = BuildSpatialIndices.buildIRTree(datasetParameters, fanout, fillFactor, dimension, SpatialIndex.RtreeVariantRstar, weightIndex, invertedFile);
+        logger.info("Done");
+    }
 
 
+    public void createIRtreeWithBulkLoadingNEW(int fanout, double fillFactor, int dimension, org.ual.spatialindex.rtree.RTree.BulkLoadMethod bulkLoadMethod) {
+        logger.info("BulkLoad IR-Tree");
+        spatialIndex = BuildSpatialIndices.bulkloadIRTree(datasetParameters, fanout, fillFactor, dimension, SpatialIndex.RtreeVariantRstar, bulkLoadMethod, weightIndex, invertedFile);
+        logger.info("Done");
+    }
+
+    public void createDIRtreeNEW(int fanout, double fillFactor, int dimension, int maxWord, double betaArea) {
+        logger.info("Creating DIR-Tree");
+
+        spatialIndex = BuildSpatialIndices.buildDIRTree(datasetParameters, fanout, fillFactor, dimension, SpatialIndex.RtreeVariantRstar, maxWord, betaArea, weightIndex, invertedFile);
+        logger.info("Done");
+    }
+
+    public void createCIRtreeNEW(int fanout, double fillFactor, int dimension, int numClusters, int numMoves) {
+        logger.info("Creating CIR-Tree");
+        // Calculate cluster file with Kmean
+        createClusterTree(numClusters, numMoves);
+
+        // Build RTree index with location data
+        spatialIndex = BuildSpatialIndices.buildCIRTree(datasetParameters, fanout, fillFactor, dimension, SpatialIndex.RtreeVariantRstar, numClusters, clusterTree, weightIndex, invertedFile);
+    }
+
+    public void createCDIRtreeNEW(int fanout, double fillFactor, int dimension, int maxWord, double betaArea, int numClusters, int numMoves) {
+        logger.info("Creating CDIR-Tree");
+        // Calculate cluster file with Kmean
+        createClusterTree(numClusters, numMoves);
+
+        spatialIndex = BuildSpatialIndices.buildCDIRTree(datasetParameters, fanout, fillFactor, dimension, SpatialIndex.RtreeVariantRstar, maxWord, betaArea, numClusters, clusterTree, weightIndex, invertedFile);
+        logger.info("Done");
+    }
 }
