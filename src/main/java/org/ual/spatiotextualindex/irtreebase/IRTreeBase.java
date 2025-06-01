@@ -687,7 +687,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
         queue.add(new NNEntry(rtreeEntry, 0.0));
 
         int count = 0;
-        double knearest = 0.0;
+        double knearest = Double.MAX_VALUE;
 
         List<SKNNQuery.Result> results = new ArrayList<>();
 
