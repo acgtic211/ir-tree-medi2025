@@ -2,13 +2,10 @@ package org.ual.build;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.ual.documentindex.InvertedFile;
-import org.ual.spatialindex.rtreeenhanced.RTreeEnhanced;
+import org.ual.documentindex.IDocumentIndex;
+import org.ual.spatialindex.rtreeenhancedlegacy.RTreeEnhanced;
 import org.ual.spatialindex.storage.AbstractDocumentStore;
-import org.ual.spatialindex.storage.WeightEntry;
 import org.ual.utils.main.StatisticsLogic;
-
-import java.util.ArrayList;
 
 /**
  * 1. Store text description of objects (build/StoreDocument)
@@ -24,14 +21,11 @@ public class BuildDIRTree {
      * @param dms
      * @return inverted list (not used)
      */
-    public static InvertedFile buildTreeDIR(RTreeEnhanced tree, AbstractDocumentStore dms) {
-        // In memory inverted file
-        InvertedFile invertedFile = new InvertedFile();
-
+    public static void buildTreeDIR(RTreeEnhanced tree, AbstractDocumentStore dms, IDocumentIndex invertedFile) {
         long initMem = StatisticsLogic.getClearedMem();
         long startTime = System.currentTimeMillis();
 
-        ArrayList<WeightEntry> invertedIndex = tree.ir(dms, invertedFile);
+        tree.ir(dms, invertedFile);
 
         long endTime = System.currentTimeMillis();
         long endMem = StatisticsLogic.getMemUsed();
@@ -55,6 +49,5 @@ public class BuildDIRTree {
         if (!ret)
             logger.error("Structure is INVALID!");
 
-        return invertedFile;
     }
 }

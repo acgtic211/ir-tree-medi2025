@@ -2,8 +2,8 @@ package org.ual.build;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.ual.documentindex.InvertedFile;
-import org.ual.spatialindex.rtreeenhanced.RTreeEnhanced;
+import org.ual.documentindex.IDocumentIndex;
+import org.ual.spatialindex.rtreeenhancedlegacy.RTreeEnhanced;
 import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.utils.main.StatisticsLogic;
 
@@ -22,7 +22,7 @@ public class BuildCDIRTree {
      * @param invertedFile
      * @param numClusters
      */
-    public static void buildTreeCDIR(RTreeEnhanced tree, AbstractDocumentStore dms, HashMap<Integer, Integer> clusterMap, InvertedFile invertedFile, int numClusters) {
+    public static void buildTreeCDIR(RTreeEnhanced tree, AbstractDocumentStore dms, HashMap<Integer, Integer> clusterMap, IDocumentIndex invertedFile, int numClusters) {
         RTreeEnhanced.numOfClusters = numClusters;
 
         long initMem = StatisticsLogic.getClearedMem();
