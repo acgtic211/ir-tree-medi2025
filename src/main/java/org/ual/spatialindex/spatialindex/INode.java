@@ -1,10 +1,14 @@
 package org.ual.spatialindex.spatialindex;
 
 public interface INode extends IEntry {
-    public int getChildrenCount();
-    public int getChildIdentifier(int index) throws IndexOutOfBoundsException;
-    public IShape getChildShape(int index) throws IndexOutOfBoundsException;
-    public int getLevel();
-    public boolean isIndex();
-    public boolean isLeaf();
+    int getChildrenCount();
+    int getChildIdentifier(int index) throws IndexOutOfBoundsException;
+    IShape getChildShape(int index) throws IndexOutOfBoundsException;
+    int getLevel();
+    boolean isIndex();
+    boolean isLeaf();
+
+    // TODO: TEST remove this method
+    Region getMBR();
+
 }

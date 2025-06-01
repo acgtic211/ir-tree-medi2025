@@ -14,9 +14,9 @@ public interface ISpatialIndex {
     void nearestNeighborQuery(int k, final IShape query, final IVisitor v);
     void queryStrategy(final IQueryStrategy qs);
     PropertySet getIndexProperties();
-    void addWriteNodeCommand(INodeCommand nc);
-    void addReadNodeCommand(INodeCommand nc);
-    void addDeleteNodeCommand(INodeCommand nc);
+//    void addWriteNodeCommand(INodeCommand nc);
+//    void addReadNodeCommand(INodeCommand nc);
+//    void addDeleteNodeCommand(INodeCommand nc);
     boolean isIndexValid();
     IStatistics getStatistics();
 }

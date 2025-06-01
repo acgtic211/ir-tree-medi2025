@@ -1,5 +1,7 @@
 package org.ual.spatialindex.spatialindex;
 
+import java.util.Arrays;
+
 public class Region implements IShape
 {
     public double[] low = null;
@@ -38,6 +40,34 @@ public class Region implements IShape
         System.arraycopy(r.high, 0, high, 0, r.high.length);
     }
 
+    // TODO NEW
+    public static Region recalculateMBR(Region[] mbr, int children) {
+        if (mbr == null || mbr.length == 0 || children <= 0) {
+            throw new IllegalArgumentException("Invalid input: mbr array is empty or children is non-positive.");
+        }
+
+        int dimensions = mbr[0].low.length;
+        double[] low = new double[dimensions];
+        double[] high = new double[dimensions];
+
+        // Initialize low and high arrays
+        Arrays.fill(low, Double.POSITIVE_INFINITY);
+        Arrays.fill(high, Double.NEGATIVE_INFINITY);
+
+        // Calculate the MBR
+        for (int i = 0; i < children; i++) {
+            double[] currentLow = mbr[i].low;
+            double[] currentHigh = mbr[i].high;
+
+            for (int dim = 0; dim < dimensions; dim++) {
+                low[dim] = Math.min(low[dim], currentLow[dim]);
+                high[dim] = Math.max(high[dim], currentHigh[dim]);
+            }
+        }
+
+        return new Region(low, high);
+    }
+
     public boolean equals(Object o)
     {
         if (o instanceof Region)
@@ -61,8 +91,7 @@ public class Region implements IShape
     // Cloneable interface
     //
 
-    public Object clone()
-    {
+    public Region clone() {
         return new Region(low, high);
     }
 

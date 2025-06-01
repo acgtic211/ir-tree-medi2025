@@ -13,4 +13,5 @@ public interface IStatistics {
     long getQueryResults();
     int getTreeHeight();
 
+    int getLeafNodeCount();
 }
