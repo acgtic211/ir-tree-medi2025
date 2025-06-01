@@ -7,7 +7,9 @@ import org.ual.spatialindex.storage.Weight;
 import org.ual.spatialindex.storage.WeightEntry;
 
 import java.util.*;
-
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 
 public class KMean {
@@ -18,6 +20,7 @@ public class KMean {
 	private static int[] assign;	//clustering result: each element in the array represents a document. The value of the element is the cluster label.
 	private static ArrayList<DocEntry> docs = new ArrayList<>();
 	private static final Logger logger = LogManager.getLogger(KMean.class);
+	// Random instance for initialMedoids, if used. KMeansPlusPlus creates its own.
 	private static final Random random = new Random(1);
 
 
@@ -65,7 +68,8 @@ public class KMean {
 
 		long start = System.currentTimeMillis();
 
-		initialMedoids();
+		//initialMedoids();
+		initialMedoidsKMeansPlusPlus();
 		initialClustering();
 		updateMedoid();
 		printResults();
@@ -90,7 +94,7 @@ public class KMean {
 			printResults();
 
 			end = System.currentTimeMillis();
-			logger.info("Moves: {} Time: {} ms", moves, (end - start));
+			logger.debug("Moves: {} Time: {} ms", moves, (end - start));
 		}
 
 		logger.info("Final Results:");
@@ -113,6 +117,8 @@ public class KMean {
 		return tree;
 	}
 
+
+
 	private static void initialClustering() {
 		logger.info("Initial Clustering...");
 
@@ -120,6 +126,8 @@ public class KMean {
 			assign[de.id] = findMedoid(de);
 		}
 	}
+
+
 
 	private static int findMedoid(DocEntry de) {
 		double dist = -1;
@@ -135,25 +143,59 @@ public class KMean {
 		return cg;
 	}
 
-	private static void initialMedoids() {
-		logger.info("Initial Medoids");
-		HashSet<Integer> hs = new HashSet<>();
-		for(int i = 0; i < numOfClusters; i++){
-			int pos;
-			do {
-				pos = random.nextInt(docs.size());
-			} while(hs.contains(pos));
 
-			hs.add(pos);
-			DocEntry de = docs.get(pos);
+	private static void initialMedoidsKMeansPlusPlus() {
+		logger.info("Initializing Medoids using K-Means++");
+		medoids = new MedoidEntry[numOfClusters];
+		Random random = new Random();
 
-			medoids[i] = new MedoidEntry(de.id, dimension);
-			for(WordEntry word : de.words){
-				medoids[i].words[word.id] = word.weight;
-				medoids[i].sumOfSquare += Math.pow(word.weight, 2);
+		// Step 1: Randomly select the first medoid
+		int firstMedoidIndex = random.nextInt(docs.size());
+		DocEntry firstMedoid = docs.get(firstMedoidIndex);
+		medoids[0] = createMedoidFromDoc(firstMedoid);
+
+		// Step 2: Select the remaining medoids
+		for (int i = 1; i < numOfClusters; i++) {
+			double[] distances = new double[docs.size()];
+			double totalDistance = 0;
+
+			// Calculate the distance of each document to its nearest medoid
+			for (int j = 0; j < docs.size(); j++) {
+				DocEntry doc = docs.get(j);
+				double minDistance = Double.MAX_VALUE;
+
+				for (int k = 0; k < i; k++) {
+					double distance = 1 - cosDist(doc, medoids[k]); // Convert similarity to distance
+					minDistance = Math.min(minDistance, distance);
+				}
+
+				distances[j] = minDistance;
+				totalDistance += minDistance;
 			}
-			medoids[i].sumOfSquare = Math.sqrt(medoids[i].sumOfSquare);
+
+			// Select the next medoid with probability proportional to the squared distance
+			double threshold = random.nextDouble() * totalDistance;
+			double cumulativeDistance = 0;
+
+			for (int j = 0; j < docs.size(); j++) {
+				cumulativeDistance += distances[j];
+				if (cumulativeDistance >= threshold) {
+					DocEntry selectedMedoid = docs.get(j);
+					medoids[i] = createMedoidFromDoc(selectedMedoid);
+					break;
+				}
+			}
 		}
+	}
+
+	private static MedoidEntry createMedoidFromDoc(DocEntry doc) {
+		MedoidEntry medoid = new MedoidEntry(doc.id, dimension);
+		for (WordEntry word : doc.words) {
+			medoid.words[word.id] = word.weight;
+			medoid.sumOfSquare += Math.pow(word.weight, 2);
+		}
+		medoid.sumOfSquare = Math.sqrt(medoid.sumOfSquare);
+		return medoid;
 	}
 
 
@@ -164,11 +206,11 @@ public class KMean {
 		for(WordEntry word : dd.words) {
 			fz += word.weight * dm.words[word.id];
 		}
-		
+
 		dist = fz / (dd.sumOfSquare * dm.sumOfSquare);
 		return dist;
 	}
-	
+
 	public static void updateMedoid(){
 
         for (MedoidEntry medoid : medoids) {
@@ -192,26 +234,29 @@ public class KMean {
             }
             medoid.sumOfSquare = Math.sqrt(medoid.sumOfSquare);
         }
-				
+
 	}
-	
+
 	public static void printResults() {
 		HashMap<Integer, Integer> counter = new HashMap<>();
-        for (int j : assign) {
-			if (j != -1) {
-				counter.merge(j, 1, Integer::sum);
+		for (int docId = 0; docId < assign.length; docId++) {
+			int clusterLabel = assign[docId];
+			if (clusterLabel != -1) { // Only count assigned documents
+				counter.merge(clusterLabel, 1, Integer::sum);
 			}
-        }
+		}
 
-        for (Map.Entry<Integer, Integer> entry : counter.entrySet()) {
-			int m = entry.getKey();
-            int c = entry.getValue();
-			logger.info("Medoid: {} - Members: {}", m, c);
-        }
+		if (counter.isEmpty() && numOfClusters > 0 && !docs.isEmpty()) {
+			logger.info("No documents assigned to any clusters in printResults.");
+		} else {
+			counter.entrySet().stream()
+					.sorted(Map.Entry.comparingByKey()) // Sort by cluster ID for consistent logging
+					.forEach(entry -> logger.info("Medoid (Cluster): {} - Members: {}", entry.getKey(), entry.getValue()));
+		}
 	}
 
 	private KMean() {
 		throw new IllegalStateException("Utility class");
 	}
-	
+
 }
