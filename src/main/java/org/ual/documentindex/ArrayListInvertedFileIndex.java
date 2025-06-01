@@ -2,19 +2,22 @@ package org.ual.documentindex;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.ual.spatialindex.rtreeenhanced.RTreeEnhanced;
-import org.ual.spatialindex.rtree.RTree;
+import org.ual.spatialindex.rtreeenhancedlegacy.RTreeEnhanced;
+import org.ual.spatialindex.rtreelegacy.RTree;
 import org.ual.spatialindex.storage.WeightEntry;
 
 import java.util.*;
 
-public class InvertedFile {
-    private HashMap<Integer, ArrayList<InvertedListEntry>> nodeInvListStorage; // Inverted lists stored by node ID
-    private ArrayList<InvertedListEntry> invertedList; // Inverted list content
+/**
+ * Inverted file index implementation using ArrayList (Original implementation)
+ */
+public class ArrayListInvertedFileIndex implements IDocumentIndex{
+    protected HashMap<Integer, ArrayList<InvertedListEntry>> nodeInvListStorage; // Inverted lists stored by node ID
+    protected ArrayList<InvertedListEntry> invertedList; // Inverted list content
 
-    private static final Logger logger = LogManager.getLogger(InvertedFile.class);
+    private static final Logger logger = LogManager.getLogger(ArrayListInvertedFileIndex.class);
 
-    public InvertedFile() {
+    public ArrayListInvertedFileIndex() {
         nodeInvListStorage = new HashMap<>();
     }
 
@@ -26,6 +29,7 @@ public class InvertedFile {
     public void load(int nodeId) {
         invertedList = nodeInvListStorage.get(nodeId);
     }
+
 
     public void addDocument(int nodeId, int docId, ArrayList<WeightEntry> document) {
         load(nodeId);
@@ -47,8 +51,8 @@ public class InvertedFile {
         }
     }
 
+
     public void addDocument(int nodeId, int docId, ArrayList<WeightEntry> document, int cluster) {
-        //invertedList = nodeInvListStorage.get(nodeId);
         load(nodeId);
 
         for (int i = 0; i < document.size(); i++) {
@@ -70,7 +74,6 @@ public class InvertedFile {
 
     public ArrayList<WeightEntry> store(int nodeId) {
         ArrayList<WeightEntry> pseudoDoc = new ArrayList<>();
-        //invertedList = nodeInvListStorage.get(treeId);
         load(nodeId);
 
         for (int i = 0; i < invertedList.size(); i++) {
@@ -85,7 +88,6 @@ public class InvertedFile {
             WeightEntry weightEntry = new WeightEntry(invListEntry.term, maxWeight);
             pseudoDoc.add(weightEntry);
         }
-
         nodeInvListStorage.put(nodeId, new ArrayList<>(invertedList));
         invertedList.clear();
 
@@ -121,7 +123,42 @@ public class InvertedFile {
                 }
             }
         }
+        nodeInvListStorage.put(nodeId, new ArrayList<>(invertedList));
+        invertedList.clear();
 
+        return pseudoDoc;
+    }
+
+
+    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhance(int nodeId, int numberOfClusters) {
+        ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(Collections.nCopies(numberOfClusters, null));
+
+        for (int i = 0; i < numberOfClusters; i++) {
+            pseudoDoc.set(i, new ArrayList<>());
+        }
+
+        load(nodeId);
+
+        for (int i = 0; i < invertedList.size(); i++) {
+            InvertedListEntry invListEntry = invertedList.get(i);
+
+            double[] maxWeight = new double[numberOfClusters];
+            Arrays.fill(maxWeight, Double.NEGATIVE_INFINITY);
+
+            for (int j = 0; j < invListEntry.pl.size(); j++) {
+                PlEntry plEntry = invListEntry.pl.get(j);
+                maxWeight[plEntry.cluster] = Math.max(maxWeight[plEntry.cluster], plEntry.weight);
+
+                logger.debug("Term: {} - DocID: {} - Cluster: {} - Weight: {}", invListEntry.term, plEntry.documentId, plEntry.cluster, plEntry.weight);
+            }
+
+            for (int j = 0; j < maxWeight.length; j++) {
+                if (maxWeight[j] != Double.NEGATIVE_INFINITY) {
+                    WeightEntry weightEntry = new WeightEntry(invListEntry.term, maxWeight[j]);
+                    pseudoDoc.get(j).add(weightEntry);
+                }
+            }
+        }
         nodeInvListStorage.put(nodeId, new ArrayList<>(invertedList));
         invertedList.clear();
 
@@ -214,7 +251,6 @@ public class InvertedFile {
                     filter.put(ple.documentId, ple.weight);
             }
         }
-
         return filter;
     }
 
@@ -248,7 +284,6 @@ public class InvertedFile {
                 }
             }
         }
-
         return filter;
     }
 
@@ -294,7 +329,6 @@ public class InvertedFile {
         return filterFinal;
     }
 
-    // TODO TEST
     public HashMap<Integer, Double> rankingSumClusterEnhance(List<Integer> keywords) {
         HashMap<String, Double> filter = new HashMap<>();
         HashMap<Integer, Double> filterFinal = new HashMap<>();
@@ -336,7 +370,6 @@ public class InvertedFile {
     }
 
 
-    // TODO TEST
     public HashMap<Integer, Integer> booleanFilter(int treeId, ArrayList<Integer> keywords) {
         HashMap<Integer, Integer> filter = new HashMap<>();
 
@@ -361,11 +394,5 @@ public class InvertedFile {
         }
 
         return filter;
-    }
-
-    @Deprecated
-    // TODO REMOVE
-    public int getIO() {
-        return 0;
     }
 }
