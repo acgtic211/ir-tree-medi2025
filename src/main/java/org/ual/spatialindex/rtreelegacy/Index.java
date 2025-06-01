@@ -1,4 +1,4 @@
-package org.ual.spatialindex.rtree;
+package org.ual.spatialindex.rtreelegacy;
 
 import org.ual.spatialindex.spatialindex.NodeData;
 import org.ual.spatialindex.spatialindex.Region;
@@ -13,6 +13,8 @@ public class Index extends Node {
     public Index(RTree rTree, int id, int level) {
         super(rTree, id, level, rTree.indexCapacity);
     }
+
+
 
 
     protected Node chooseSubtree(Region mbr, int level, Stack<Integer> pathBuffer) {

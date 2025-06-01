@@ -1,8 +1,9 @@
-package org.ual.spatialindex.rtreeenhanced;
+package org.ual.spatialindex.rtreeenhancedlegacy;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.ual.documentindex.InvertedFile;
+import org.ual.documentindex.ArrayListInvertedFileIndex;
+import org.ual.documentindex.IDocumentIndex;
 import org.ual.query.Query;
 //import org.ual.spatialindex.parameters.Parameters;
 import org.ual.spatialindex.parameters.DatasetParameters;
@@ -84,11 +85,12 @@ public class RTreeEnhanced implements ISpatialIndex {
         storageManager = sm;
         rootID = IStorageManager.NewPage;
         headerID = IStorageManager.NewPage;
-        treeVariant = SpatialIndex.RtreeVariantQuadratic;
+        //treeVariant = SpatialIndex.RtreeVariantQuadratic;
+        treeVariant = SpatialIndex.RtreeVariantRstar;
         fillFactor = 0.7f;
-        indexCapacity = 100;
-        leafCapacity = 100;
-        nearMinimumOverlapFactor = 32;
+        indexCapacity = 6;//100
+        leafCapacity = 6;//100
+        nearMinimumOverlapFactor = 2;//32
         splitDistributionFactor = 0.4f;
         reinsertFactor = 0.3f;
         dimension = 2;
@@ -130,12 +132,15 @@ public class RTreeEnhanced implements ISpatialIndex {
         headerID = dirtree.headerID;
         treeVariant = dirtree.treeVariant;
         fillFactor = 0.7f;
-        indexCapacity = 100;
-        leafCapacity = 100;
-        nearMinimumOverlapFactor = 32;
+        indexCapacity = 25;//100
+        leafCapacity = 25;//100
+        nearMinimumOverlapFactor = 7;//
         splitDistributionFactor = 0.4f;
         reinsertFactor = 0.3f;
         dimension = 2;
+
+        // Copy the datasetParameters reference
+        this.datasetParameters = dirtree.datasetParameters;
 
         infiniteRegion = dirtree.infiniteRegion;
         stats = dirtree.stats;
@@ -200,18 +205,80 @@ public class RTreeEnhanced implements ISpatialIndex {
         rangeQuery(SpatialIndex.IntersectionQuery, region, visitor);
     }
 
+//    public void nearestNeighborQuery(int k, final IShape query, final IVisitor visitor,
+//                                     final INearestNeighborComparator nnc) {
+//        if (query.getDimension() != dimension)
+//            throw new IllegalArgumentException("nearestNeighborQuery: Shape has the wrong number of dimensions.");
+//
+//        rwLock.readLock();
+//
+//        try {
+//            // I need a priority queue here. It turns out that TreeSet sorts unique keys only and since I am
+//            // sorting according to distances, it is not assured that all distances will be unique. TreeMap
+//            // also sorts unique keys. Thus, I am simulating a priority queue using an ArrayList and binarySearch.
+//            ArrayList<NNEntry> queue = new ArrayList<>();
+//
+//            Node node = readNode(rootID);
+//            queue.add(new NNEntry(node, 0.0));
+//
+//            int count = 0;
+//            double kNearest = 0.0;
+//
+//            while (!queue.isEmpty()) {
+//                NNEntry first = queue.remove(0);
+//
+//                if (first.entry instanceof Node) {
+//                    node = (Node) first.entry;
+//                    visitor.visitNode(node);
+//
+//                    for (int child = 0; child < node.children; child++) {
+//                        IEntry entry;
+//
+//                        if (node.level == 0) {
+//                            entry = new Data(node.nodeData.data[child], node.mbr[child], node.identifiers[child]);
+//                        } else {
+//                            entry = readNode(node.identifiers[child]);
+//                        }
+//
+//                        NNEntry e2 = new NNEntry(entry, nnc.getMinimumDistance(query, entry));
+//
+//                        // Why don't I use a TreeSet here? See comment above...
+//                        //int loc = Collections.binarySearch(queue, e2, new NNEntryComparator());
+//                        int loc = Collections.binarySearch(queue, e2, new NNEntryComparator());
+//                        if (loc >= 0)
+//                            queue.add(loc, e2);
+//                        else
+//                            queue.add((-loc - 1), e2);
+//                    }
+//                } else {
+//                    // report all nearest neighbors with equal furthest distances.
+//                    // (neighbors can be more than k, if many happen to have the same
+//                    // furthest distance).
+//                    if (count >= k && first.minDist > kNearest)
+//                        break;
+//
+//                    visitor.visitData((IData) first.entry);
+//                    stats.queryResults++;
+//                    count++;
+//                    kNearest = first.minDist;
+//                }
+//            }
+//        } finally {
+//            rwLock.readUnlock();
+//        }
+//    }
+
     public void nearestNeighborQuery(int k, final IShape query, final IVisitor visitor,
-                                     final INearestNeighborComparator nnc) {
+                                    final INearestNeighborComparator nnc) {
         if (query.getDimension() != dimension)
             throw new IllegalArgumentException("nearestNeighborQuery: Shape has the wrong number of dimensions.");
 
         rwLock.readLock();
 
         try {
-            // I need a priority queue here. It turns out that TreeSet sorts unique keys only and since I am
-            // sorting according to distances, it is not assured that all distances will be unique. TreeMap
-            // also sorts unique keys. Thus, I am simulating a priority queue using an ArrayList and binarySearch.
-            ArrayList<NNEntry> queue = new ArrayList<>();
+            // Use Java's PriorityQueue instead of ArrayList
+            PriorityQueue<NNEntry> queue = new PriorityQueue<>(
+                Comparator.comparingDouble(e -> e.minDist));
 
             Node node = readNode(rootID);
             queue.add(new NNEntry(node, 0.0));
@@ -220,7 +287,7 @@ public class RTreeEnhanced implements ISpatialIndex {
             double kNearest = 0.0;
 
             while (!queue.isEmpty()) {
-                NNEntry first = queue.remove(0);
+                NNEntry first = queue.poll();
 
                 if (first.entry instanceof Node) {
                     node = (Node) first.entry;
@@ -236,18 +303,10 @@ public class RTreeEnhanced implements ISpatialIndex {
                         }
 
                         NNEntry e2 = new NNEntry(entry, nnc.getMinimumDistance(query, entry));
-
-                        // Why don't I use a TreeSet here? See comment above...
-                        int loc = Collections.binarySearch(queue, e2, new NNEntryComparator());
-                        if (loc >= 0)
-                            queue.add(loc, e2);
-                        else
-                            queue.add((-loc - 1), e2);
+                        queue.add(e2);
                     }
                 } else {
-                    // report all nearest neighbors with equal furthest distances.
-                    // (neighbors can be more than k, if many happen to have the same
-                    // furthest distance).
+                    // Report all nearest neighbors with equal furthest distances
                     if (count >= k && first.minDist > kNearest)
                         break;
 
@@ -260,6 +319,54 @@ public class RTreeEnhanced implements ISpatialIndex {
         } finally {
             rwLock.readUnlock();
         }
+    }
+
+    /**
+     * Validates document collections across all tree nodes
+     * @return true if all document collections are valid
+     */
+    public boolean validateDocumentStructure() {
+        Stack<Integer> stack = new Stack<>();
+        stack.push(rootID);
+
+        while (!stack.isEmpty()) {
+            int nodeId = stack.pop();
+            Node node = readNode(nodeId);
+
+            // Check that document collection exists
+            if (node.doc == null) {
+                logger.error("Node {} has null document collection", nodeId);
+                return false;
+            }
+
+            // Check docList array
+            if (!node.isLeaf() && node.docList == null) {
+                logger.error("Index node {} has null docList array", nodeId);
+                return false;
+            }
+
+            // Verify document consistency
+            HashSet<Integer> aggregatedDocs = new HashSet<>();
+            for (int i = 0; i < node.getChildrenCount(); i++) {
+                if (node.docList != null && node.docList[i] != null) {
+                    aggregatedDocs.addAll(node.docList[i]);
+                }
+            }
+
+            if (!node.doc.equals(aggregatedDocs)) {
+                logger.warn("Node {} document collection inconsistency: {} vs {}",
+                        nodeId, node.doc.size(), aggregatedDocs.size());
+            }
+
+            // Queue children for checking if this is an index node
+            if (!node.isLeaf()) {
+                for (int i = 0; i < node.getChildrenCount(); i++) {
+                    stack.push(node.getChildIdentifier(i));
+                }
+            }
+        }
+
+        return true;
     }
 
     public void nearestNeighborQuery(int k, final IShape query, final IVisitor visitor) {
@@ -799,7 +906,8 @@ public class RTreeEnhanced implements ISpatialIndex {
         return page;
     }
 
-    protected Node readNode(int id) {
+    // CHANGED TO PUBLIC FOR TESTING
+    public Node readNode(int id) {
         //byte[] buffer;
         //DataInputStream ds = null;
 
@@ -916,6 +1024,11 @@ public class RTreeEnhanced implements ISpatialIndex {
         return s;
     }
 
+    // TODO TESTING METHOD
+    public INode getRoot() {
+        return readNode(rootID);
+    }
+
     class NNEntry {
         IEntry entry;
         double minDist;
@@ -935,6 +1048,14 @@ public class RTreeEnhanced implements ISpatialIndex {
             return 0;
         }
     }
+
+//    class NNEntryComparatorMinDistance implements Comparator<org.ual.spatialindex.spatialindex.NNEntry> {
+//        @Override
+//        public int compare(org.ual.spatialindex.spatialindex.NNEntry n1, org.ual.spatialindex.spatialindex.NNEntry n2) {
+//            if (n1.minDistance < n2.minDistance) return -1;
+//            if (n1.minDistance > n2.maxDistance) return 1;
+//            return 0;
+//        }
 
     class NNComparator implements INearestNeighborComparator {
         public double getMinimumDistance(IShape query, IEntry e) {
@@ -986,7 +1107,7 @@ public class RTreeEnhanced implements ISpatialIndex {
      *
      */
 
-    public ArrayList<WeightEntry> ir(IStore ds, InvertedFile invertedFile) {
+    public ArrayList<WeightEntry> ir(IStore ds, IDocumentIndex invertedFile) {
 
         Node n = readNode(rootID);
 
@@ -999,7 +1120,7 @@ public class RTreeEnhanced implements ISpatialIndex {
 
     }
 
-    private ArrayList<WeightEntry> irTraversal(IStore ds, InvertedFile invertedFile, Node n) {
+    private ArrayList<WeightEntry> irTraversal(IStore ds, IDocumentIndex invertedFile, Node n) {
         if (n.level == 0) {
             invertedFile.create(n.identifier);
 
@@ -1021,7 +1142,7 @@ public class RTreeEnhanced implements ISpatialIndex {
 
         } else {
             invertedFile.create(n.identifier);
-            logger.info("Processing index node: {}", n.identifier);
+            logger.debug("Processing index node: {}", n.identifier);
 
             int child;
             for (child = 0; child < n.children; child++) {
@@ -1049,13 +1170,14 @@ public class RTreeEnhanced implements ISpatialIndex {
      * **********************************************************************************
      */
 
-    public ArrayList<ArrayList<WeightEntry>>  cirClusterEnhance(HashMap<Integer, Integer> clusterTree, AbstractDocumentStore ds, InvertedFile invertedFile) {
+    public ArrayList<ArrayList<WeightEntry>>  cirClusterEnhance(HashMap<Integer, Integer> clusterTree, AbstractDocumentStore ds, IDocumentIndex invertedFile) {
         Node n = readNode(rootID);
 
+        System.out.println("CIR Cluster Enhance: " + n.identifier + " number of clusters: " + numOfClusters);
         return cirClusterTraversal(clusterTree, ds, invertedFile, n);
     }
 
-    private ArrayList<ArrayList<WeightEntry>> cirClusterTraversal(HashMap<Integer, Integer> clusterTree, AbstractDocumentStore ds, InvertedFile invertedFile, Node n) {
+    private ArrayList<ArrayList<WeightEntry>> cirClusterTraversal(HashMap<Integer, Integer> clusterTree, AbstractDocumentStore ds, IDocumentIndex invertedFile, Node n) {
         if (n.level == 0) {
             invertedFile.create(n.identifier);
 
@@ -1108,7 +1230,7 @@ public class RTreeEnhanced implements ISpatialIndex {
     }
 
     //TODO CHECK
-    public void lkt(InvertedFile invertedFile, Query q, int topk) {
+    public void lkt(ArrayListInvertedFileIndex invertedFile, Query q, int topk) {
 
         PriorityQueue<NNEntry> queue = new PriorityQueue<NNEntry>(100, new NNEntryComparator());
         RtreeEntry e = new RtreeEntry(rootID, false);

@@ -1,4 +1,4 @@
-package org.ual.spatialindex.rtreeenhanced;
+package org.ual.spatialindex.rtreeenhancedlegacy;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -52,6 +52,13 @@ public abstract class Node implements INode {
 
     // TODO TEST
     public int type;
+
+    //TODO TEST METHOD
+    public Region getMBR() {
+        return nodeMBR;
+    }
+
+
 
     //
     // Abstract methods
@@ -143,13 +150,24 @@ public abstract class Node implements INode {
 
         this.mbr[children] = mbr;
         identifiers[children] = id;
-        docList[children] = doc;
+        //docList[children] = doc;
+        // Add null check for doc parameter
+        docList[children] = doc != null ? doc : new HashSet<Integer>();
 
         totalDataLength += dataLength[children];
         children++;
 
         Region.combinedRegion(nodeMBR, mbr);
-        this.doc.addAll(doc);
+        // Add null check before adding to doc collection
+        if (this.doc != null) {
+            // Ensure this.doc is initialized
+            if (doc != null) {
+                this.doc.addAll(doc);
+            }
+        } else if (doc != null) {
+            // Initialize this.doc if it's null
+            this.doc = new HashSet<>(doc);
+        }
     }
 
     protected void deleteEntry(int index) throws IndexOutOfBoundsException {
@@ -293,7 +311,7 @@ public abstract class Node implements INode {
         // by one larger than node capacity.
         dataLength[capacity] = (data != null) ? data.data.length : 0;
         nodeData.data[capacity] = data;// TODO CHANGE THIS TO FIX NULLPOINTER
-        System.out.println("rtreesplit -> " + nodeData.toString());
+        //System.out.println("rtreesplit -> " + nodeData.toString());
         this.mbr[capacity] = mbr;
         identifiers[capacity] = id;
         docList[capacity] = doc;
@@ -699,14 +717,57 @@ public abstract class Node implements INode {
         }
     }
 
+//    protected void load(Node data) throws Exception {
+//        nodeMBR = (Region) tree.infiniteRegion.clone();
+//        doc = new HashSet<>();
+//
+//        //DataInputStream ds = new DataInputStream(new ByteArrayInputStream(data));
+//
+//        // skip the node type information, it is not needed.
+//        //ds.readInt();
+//
+//        level = data.level;
+//        children = data.children;
+//
+//        for (int child = 0; child < children; child++) {
+//            mbr[child] = new Region();
+//            mbr[child].low = new double[tree.dimension];
+//            mbr[child].high = new double[tree.dimension];
+//
+//            for (int dim = 0; dim < tree.dimension; dim++) {
+//                mbr[child].low[dim] = data.mbr[child].low[dim];
+//                mbr[child].high[dim] = data.mbr[child].high[dim];
+//            }
+//
+//            identifiers[child] = data.identifiers[child];
+//
+//            dataLength[child] = data.dataLength[child];
+//            if (dataLength[child] > 0) {
+//                totalDataLength += dataLength[child];
+//                nodeData.data[child] = new NodeData(dataLength[child]);
+//                //ds.read(this.data[child]);
+//            } else {
+//                nodeData.data[child] = null;
+//            }
+//
+//            Region.combinedRegion(nodeMBR, mbr[child]);
+//
+//            // TODO CHECK THIS????
+//            if(this.isLeaf()) {
+//                docList[child] = RTreeEnhanced.objstore.readSet(identifiers[child]);
+//            } else {
+//                //docList.set(child, DRTree.docTree.get(identifiers[child]));
+//                docList[child] = RTreeEnhanced.docTree.get(identifiers[child]);
+//            }
+//
+//            doc.addAll(docList[child]);
+//        }
+//    }
+
+
     protected void load(Node data) throws Exception {
         nodeMBR = (Region) tree.infiniteRegion.clone();
         doc = new HashSet<>();
-
-        //DataInputStream ds = new DataInputStream(new ByteArrayInputStream(data));
-
-        // skip the node type information, it is not needed.
-        //ds.readInt();
 
         level = data.level;
         children = data.children;
@@ -727,24 +788,29 @@ public abstract class Node implements INode {
             if (dataLength[child] > 0) {
                 totalDataLength += dataLength[child];
                 nodeData.data[child] = new NodeData(dataLength[child]);
-                //ds.read(this.data[child]);
             } else {
                 nodeData.data[child] = null;
             }
 
             Region.combinedRegion(nodeMBR, mbr[child]);
 
-            // TODO CHECK THIS????
+            // Initialize docList[child] to prevent NPE
             if(this.isLeaf()) {
-                docList[child] = RTreeEnhanced.objstore.readSet(identifiers[child]);
+                HashSet<Integer> loadedSet = RTreeEnhanced.objstore.readSet(identifiers[child]);
+                docList[child] = loadedSet != null ? loadedSet : new HashSet<Integer>();
             } else {
-                //docList.set(child, DRTree.docTree.get(identifiers[child]));
-                docList[child] = RTreeEnhanced.docTree.get(identifiers[child]);
+                HashSet<Integer> treeDocSet = RTreeEnhanced.docTree.get(identifiers[child]);
+                docList[child] = treeDocSet != null ? treeDocSet : new HashSet<Integer>();
             }
 
-            doc.addAll(docList[child]);
+            // Only add if docList[child] is not null
+            if (docList[child] != null) {
+                doc.addAll(docList[child]);
+            }
         }
     }
+
+
 
     // TODO CHECK LOGIC
     protected Node store() throws Exception {

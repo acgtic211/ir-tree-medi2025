@@ -1,4 +1,4 @@
-package org.ual.spatialindex.rtreeenhanced;
+package org.ual.spatialindex.rtreeenhancedlegacy;
 
 import org.ual.spatialindex.spatialindex.NodeData;
 import org.ual.spatialindex.spatialindex.Region;
@@ -10,6 +10,9 @@ public class Index extends Node {
     public Index(RTreeEnhanced tree, int id, int level) {
         super(tree, id, level, tree.indexCapacity);
     }
+
+
+
 
     protected Node chooseSubtree(Region mbr, int level, Stack<Integer> pathBuffer, HashSet<Integer> doc) {
         if (this.level == level)

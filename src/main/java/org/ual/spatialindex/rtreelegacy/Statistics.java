@@ -1,4 +1,4 @@
-package org.ual.spatialindex.rtreeenhanced;
+package org.ual.spatialindex.rtreelegacy;
 
 import org.ual.spatialindex.spatialindex.IStatistics;
 
@@ -92,6 +92,11 @@ public class Statistics implements IStatistics, Cloneable {
         return nodesInLevel.get(l);
     }
 
+    @Override
+    public int getLeafNodeCount() {
+        return nodesInLevel.get(treeHeight - 1);
+    }
+
     public void reset()
     {
         reads = 0;
@@ -129,8 +134,7 @@ public class Statistics implements IStatistics, Cloneable {
         return s;
     }
 
-    public Object clone()
-    {
+    public Object clone() {
         return new Statistics(this);
     }
 }

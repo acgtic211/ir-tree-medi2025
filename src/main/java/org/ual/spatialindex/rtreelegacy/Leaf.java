@@ -1,4 +1,4 @@
-package org.ual.spatialindex.rtree;
+package org.ual.spatialindex.rtreelegacy;
 
 import org.ual.spatialindex.spatialindex.NodeData;
 import org.ual.spatialindex.spatialindex.Region;
@@ -11,6 +11,9 @@ public class Leaf extends Node {
     public Leaf(RTree tree, int id) {
         super(tree, id, 0, tree.leafCapacity);
     }
+
+
+
 
     @Override
     protected Node chooseSubtree(Region mbr, int level, Stack<Integer> pathBuffer) {
@@ -73,8 +76,7 @@ public class Leaf extends Node {
         return ret;
     }
 
-    protected void deleteData(int id, Stack<Integer> pathBuffer)
-    {
+    protected void deleteData(int id, Stack<Integer> pathBuffer) {
         int child;
         for (child = 0; child < children; child++) {
             if (identifiers[child] == id)

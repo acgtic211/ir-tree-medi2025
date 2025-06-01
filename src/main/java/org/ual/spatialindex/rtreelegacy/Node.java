@@ -1,4 +1,4 @@
-package org.ual.spatialindex.rtree;
+package org.ual.spatialindex.rtreelegacy;
 
 import org.ual.spatialindex.spatialindex.*;
 
@@ -41,6 +41,13 @@ public abstract class Node implements INode { //implements INode
 
     // TODO TEST
     public int type;
+
+    //TODO TEST METHOD
+    public Region getMBR() {
+        return nodeMBR;
+    }
+
+
 
 
     //

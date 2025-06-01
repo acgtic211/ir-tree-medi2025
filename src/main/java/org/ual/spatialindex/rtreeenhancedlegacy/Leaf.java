@@ -1,4 +1,4 @@
-package org.ual.spatialindex.rtreeenhanced;
+package org.ual.spatialindex.rtreeenhancedlegacy;
 
 import org.ual.spatialindex.spatialindex.NodeData;
 import org.ual.spatialindex.spatialindex.Region;
@@ -12,6 +12,8 @@ public class Leaf extends Node {
     public Leaf(RTreeEnhanced tree, int id) {
         super(tree, id, 0, tree.leafCapacity);
     }
+
+
 
     @Override
     protected Node chooseSubtree(Region mbr, int level, Stack<Integer> pathBuffer, HashSet<Integer> doc) {
