@@ -15,8 +15,8 @@ import org.ual.spatialindex.storagemanager.NodeStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
 import org.ual.spatiotextualindex.cdirtree.CDIRTree;
 import org.ual.spatiotextualindex.cirtree.CIRTree;
-import org.ual.spatiotextualindex.dirtree.DIRTreeNEW;
-import org.ual.spatiotextualindex.irtree.IRTreeNEW;
+import org.ual.spatiotextualindex.dirtree.DIRTree;
+import org.ual.spatiotextualindex.irtree.IRTree;
 import org.ual.utils.main.StatisticsLogic;
 
 import java.io.FileReader;
@@ -158,17 +158,17 @@ public class BuildSpatialIndices {
      * @param invertedFile Inverted file index to be populated
      * @return A new IR-Tree containing spatial and textual data
      */
-    public static IRTreeNEW buildIRTree(DatasetParameters datasetParameters, int fanout, double fillFactor,
-                                        int dimension, int treeVariant, AbstractDocumentStore dms,
-                                        IDocumentIndex invertedFile) {
-        IRTreeNEW irTreeNEW;
+    public static IRTree buildIRTree(DatasetParameters datasetParameters, int fanout, double fillFactor,
+                                     int dimension, int treeVariant, AbstractDocumentStore dms,
+                                     IDocumentIndex invertedFile) {
+        IRTree irTree;
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             // Initialize common RTree properties
             PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant);
 
             // Create storage manager and initialize the tree
             IStorageManager storageManager = new NodeStorageManager();
-            irTreeNEW = new org.ual.spatiotextualindex.irtree.IRTreeNEW(propertySet, storageManager, datasetParameters);
+            irTree = new IRTree(propertySet, storageManager, datasetParameters);
 
             // Start performance monitoring
             StatisticsLogic.startMemoryMonitoring();
@@ -176,14 +176,14 @@ public class BuildSpatialIndices {
             long startTime = System.currentTimeMillis();
 
             // Process data points
-            int count = processDataPoints(locationReader, irTreeNEW, false);
+            int count = processDataPoints(locationReader, irTree, false);
 
             // Collect and log performance metrics
             collectSpatialComponentMetrics(initMem, startTime);
-            logSpatialComponentStatistics(irTreeNEW, count, SpatialIndex.getTreeVariantString(treeVariant));
+            logSpatialComponentStatistics(irTree, count, SpatialIndex.getTreeVariantString(treeVariant));
 
             // Validate tree structure
-            validateTree(irTreeNEW, propertySet);
+            validateTree(irTree, propertySet);
 
         } catch (IOException e) {
             logger.error("Fail to operate with file: ", e);
@@ -196,19 +196,19 @@ public class BuildSpatialIndices {
         StatisticsLogic.startMemoryMonitoring();
 
         // Build the inverted file
-        ArrayList<WeightEntry> invertedIndex = irTreeNEW.createIRTree(dms, invertedFile);
+        ArrayList<WeightEntry> invertedIndex = irTree.createIRTree(dms, invertedFile);
 
         // Collect and log performance metrics for IR-Tree
         collectTextualComponentMetrics(initMem, startTime);
         logTextualComponentStatistics("IR");
 
         // Final validation
-        boolean ret = irTreeNEW.isIndexValid();
+        boolean ret = irTree.isIndexValid();
         if (!ret) {
             logger.error("Structure is INVALID!");
         }
 
-        return irTreeNEW;
+        return irTree;
     }
 
 
@@ -226,16 +226,16 @@ public class BuildSpatialIndices {
      * @param invertedFile Inverted file index to be populated
      * @return A new IR-Tree containing spatial and textual data
      */
-    public static IRTreeNEW bulkloadIRTree(DatasetParameters datasetParameters, int fanout, double fillFactor,
-                                           int dimension, int treeVariant, RTree.BulkLoadMethod bulkLoadMethod,
-                                           AbstractDocumentStore dms, IDocumentIndex invertedFile) {
+    public static IRTree bulkloadIRTree(DatasetParameters datasetParameters, int fanout, double fillFactor,
+                                        int dimension, int treeVariant, RTree.BulkLoadMethod bulkLoadMethod,
+                                        AbstractDocumentStore dms, IDocumentIndex invertedFile) {
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             // Initialize common RTree properties
             PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant);
 
             // Create storage manager and initialize the tree
             IStorageManager storageManager = new NodeStorageManager();
-            IRTreeNEW tree = new IRTreeNEW(propertySet, storageManager, datasetParameters);
+            IRTree tree = new IRTree(propertySet, storageManager, datasetParameters);
 
             // Start performance monitoring
             StatisticsLogic.startMemoryMonitoring();
@@ -398,10 +398,10 @@ public class BuildSpatialIndices {
      * @param invertedFile Inverted file index to be populated
      * @return A new DIR-Tree containing spatial and textual data
      */
-    public static DIRTreeNEW buildDIRTree(DatasetParameters datasetParameters, int fanout, double fillFactor,
-                                        int dimension, int treeVariant, int maxWord, double betaArea,
-                                        AbstractDocumentStore dms, IDocumentIndex invertedFile) {
-        DIRTreeNEW dirTree;
+    public static DIRTree buildDIRTree(DatasetParameters datasetParameters, int fanout, double fillFactor,
+                                       int dimension, int treeVariant, int maxWord, double betaArea,
+                                       AbstractDocumentStore dms, IDocumentIndex invertedFile) {
+        DIRTree dirTree;
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             //maxWord is used to control the number of words involved in tree building.
             //Large maxWord may incur high construction cost.
@@ -413,7 +413,7 @@ public class BuildSpatialIndices {
 
             // Create storage manager and initialize the tree
             IStorageManager storageManager = new NodeStorageManager();
-            dirTree = new DIRTreeNEW(propertySet, storageManager, dms, datasetParameters);
+            dirTree = new DIRTree(propertySet, storageManager, dms, datasetParameters);
 
             // Start performance monitoring
             StatisticsLogic.startMemoryMonitoring();
@@ -577,16 +577,16 @@ public class BuildSpatialIndices {
 
             HashSet<Integer> documents = null;
             if (loadDocuments) {
-                if (tree instanceof DIRTreeNEW) {
-                    documents = ((DIRTreeNEW) tree).getDocumentStore().readSet(id);
+                if (tree instanceof DIRTree) {
+                    documents = ((DIRTree) tree).getDocumentStore().readSet(id);
                 } else if (tree instanceof CDIRTree) {
                     documents = ((CDIRTree) tree).getDocumentStore().readSet(id);
                 }
             }
 
-            if (documents != null && (tree instanceof DIRTreeNEW || tree instanceof CDIRTree)) {
-                if (tree instanceof DIRTreeNEW) {
-                    ((DIRTreeNEW) tree).insertData(null, region, id, documents);
+            if (documents != null && (tree instanceof DIRTree || tree instanceof CDIRTree)) {
+                if (tree instanceof DIRTree) {
+                    ((DIRTree) tree).insertData(null, region, id, documents);
                 } else {
                     ((CDIRTree) tree).insertData(null, region, id, documents);
                 }
@@ -673,7 +673,7 @@ public class BuildSpatialIndices {
 //            maxTimeBetweenCalls = Math.max(maxTimeBetweenCalls, timeBetweenCalls);
 //            lastCallTime = currentCallTime;
 //
-//            HashSet<Integer> documents = ((DIRTreeNEW) tree).getDocumentStore().readSet(id);
+//            HashSet<Integer> documents = ((DIRTree) tree).getDocumentStore().readSet(id);
 //
 //            tree.insertData(null, region, id, documents);
 //            count++;

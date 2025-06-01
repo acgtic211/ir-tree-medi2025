@@ -7,7 +7,6 @@ import org.ual.algorithm.aggregator.AggregatorFactory;
 import org.ual.algorithm.aggregator.IAggregator;
 import org.ual.document.WeightCompute;
 import org.ual.documentindex.HashMapInvertedFileIndex;
-import org.ual.documentindex.IDocumentIndex;
 import org.ual.query.Query;
 import org.ual.querytype.AggregateSKNNQuery;
 import org.ual.querytype.SKNNQuery;
@@ -17,16 +16,12 @@ import org.ual.spatialindex.rtree.Statistics;
 import org.ual.spatialindex.spatialindex.*;
 import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.spatialindex.storage.HashMapDocumentStore;
-import org.ual.spatialindex.storage.IStore; // Make sure this is imported
 // Remove AbstractDocumentStore if not directly used in this revised setup
 // import org.ual.spatialindex.storage.AbstractDocumentStore;
-import org.ual.spatialindex.storage.Weight;
-import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.NodeStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatiotextualindex.dirtree.DIRTreeNEW;
-import org.ual.spatiotextualindex.irtree.IRTreeNEW; // Assuming IRTreeNEW is in this package
+import org.ual.spatiotextualindex.dirtree.DIRTree;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -38,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DIRTreeTest {
     private static final Logger log = LogManager.getLogger(DIRTreeTest.class);
-    private DIRTreeNEW tree;
+    private DIRTree tree;
     private NodeStorageManager storageManager;
     private PropertySet propertySet;
     private DatasetParameters datasetParameters;
@@ -98,9 +93,9 @@ class DIRTreeTest {
         double smoothingFactor = 0.5;
         WeightCompute.ComputeTermWeights(sampleTextualObjects, weightStore, smoothingFactor);
 
-        // 2. Initialize DIRTreeNEW instance
-        // The DIRTreeNEW constructor might use datasetParameters to configure itself.
-        tree = new DIRTreeNEW(propertySet, storageManager, weightStore, datasetParameters);
+        // 2. Initialize DIRTree instance
+        // The DIRTree constructor might use datasetParameters to configure itself.
+        tree = new DIRTree(propertySet, storageManager, weightStore, datasetParameters);
 
         HashSet<Integer> documentIds;
         for (Map.Entry<Integer, IShape> entry : sampleSpatialObjects.entrySet()) {
@@ -111,14 +106,14 @@ class DIRTreeTest {
         documentIndex = new HashMapInvertedFileIndex(0);
 
 
-        // Assuming IRTreeNEW.createIRTree correctly utilizes the weightStore and documentIndex
+        // Assuming IRTree.createIRTree correctly utilizes the weightStore and documentIndex
         // for subsequent queries, or makes them available internally.
         tree.createDIRTree(weightStore, documentIndex);
     }
 
     @Test
     void testTreeInitializationAndTextualIntegration() {
-        assertNotNull(tree, "DIRTreeNEW instance should be created.");
+        assertNotNull(tree, "DIRTree instance should be created.");
         Statistics stats = (Statistics) tree.getStatistics();
         assertNotNull(stats, "Statistics object should not be null.");
         assertTrue(stats.getNumberOfData() >= sampleSpatialObjects.size(), "Tree should contain the inserted spatial objects.");
@@ -135,7 +130,7 @@ class DIRTreeTest {
         Statistics stats = (Statistics) tree.getStatistics();
         assertNotNull(stats, "Statistics object should not be null.");
         assertTrue(stats.getNumberOfNodes() > 0, "Tree should contain nodes.");
-        // More specific structural checks can be added if IRTreeNEW exposes relevant details
+        // More specific structural checks can be added if IRTree exposes relevant details
     }
 
     @Test

@@ -20,6 +20,67 @@ public class SpatialIndex {
     public static final int ContainmentQuery = 1;
     public static final int IntersectionQuery = 2;
 
+
+    public static String getTreeVariantString(int variant) {
+        switch (variant) {
+            case RtreeVariantQuadratic:
+                return "RTreeVariantQuadratic";
+            case RtreeVariantLinear:
+                return "RTreeVariantLinear";
+            case RtreeVariantRstar:
+                return "RTreeVariantRstar";
+            default:
+                return "Unknown variant";
+        }
+    }
+
+//    public enum RTreeVariant {
+//        QUADRATIC(1),
+//        LINEAR(2),
+//        RSTAR(3);
+//
+//        private final int value;
+//
+//        RTreeVariant(int value) {
+//            this.value = value;
+//        }
+//
+//        public int getValue() {
+//            return value;
+//        }
+//    }
+
+    public enum PersistentType {
+        INDEX(1),
+        LEAF(2);
+
+        private final int value;
+
+        PersistentType(int value) {
+            this.value = value;
+        }
+
+        public int getValue() {
+            return value;
+        }
+    }
+
+    public enum QueryType {
+        CONTAINMENT(1),
+        INTERSECTION(2);
+
+        private final int value;
+
+        QueryType(int value) {
+            this.value = value;
+        }
+
+        public int getValue() {
+            return value;
+        }
+    }
+
+
     public static ISpatialIndex createRTree(PropertySet ps, IStorageManager sm)
     {
         return null;

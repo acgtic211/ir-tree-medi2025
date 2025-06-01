@@ -7,7 +7,7 @@ import org.ual.algorithm.aggregator.IAggregator;
 import org.ual.spatialindex.parameters.Dataset;
 import org.ual.spatialindex.parameters.ParametersFactory;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatialindex.rtreelegacy.RTree;
+import org.ual.spatialindex.rtree.RTree;
 import org.ual.utils.ResultQueryTotal;
 import org.ual.utils.main.IndexLogic;
 import org.ual.utils.main.QueryLogic;
@@ -196,20 +196,20 @@ public class NewMain {
         chooseSpatialTypeMenu();
 
         if(selectedSpatialIndex == SpatialIndexType.IR) {
-            indexLogic.createIRtree(fanout, fillFactor, dimension);
-            //indexLogic.createIRtreeNEW(fanout, fillFactor, dimension);
+            //indexLogic.createIRtree(fanout, fillFactor, dimension);
+            indexLogic.createIRtreeNEW(fanout, fillFactor, dimension);
         } else if(selectedSpatialIndex == SpatialIndexType.IR_Bulk) {
-            indexLogic.createIRtreeWithBulkLoading(fanout, fillFactor, dimension, bulkLoadMethod);//fanout, fanout);//, 10000, 100);// TODO expose more parameters
-            //indexLogic.createIRtreeWithBulkLoadingNEW(fanout, fillFactor, dimension, org.ual.spatialindex.rtree.RTree.BulkLoadMethod.BLM_STR);
+            //indexLogic.createIRtreeWithBulkLoading(fanout, fillFactor, dimension, bulkLoadMethod);//fanout, fanout);//, 10000, 100);// TODO expose more parameters
+            indexLogic.createIRtreeWithBulkLoadingNEW(fanout, fillFactor, dimension, org.ual.spatialindex.rtree.RTree.BulkLoadMethod.BLM_STR);
         } else if(selectedSpatialIndex == SpatialIndexType.DIR) {
-            indexLogic.createDIRtree(fanout, fillFactor, dimension, maxWord, betaArea);
-            //indexLogic.createDIRtreeNEW(fanout, fillFactor, dimension, maxWord, betaArea);
+            //indexLogic.createDIRtree(fanout, fillFactor, dimension, maxWord, betaArea);
+            indexLogic.createDIRtreeNEW(fanout, fillFactor, dimension, maxWord, betaArea);
         } else if(selectedSpatialIndex == SpatialIndexType.CIR) {
-            indexLogic.createCIRtree(fanout, fillFactor, dimension, numClusters, numMoves);
-            //indexLogic.createCIRtreeNEW(fanout, fillFactor, dimension, numClusters, numMoves);
+            //indexLogic.createCIRtree(fanout, fillFactor, dimension, numClusters, numMoves);
+            indexLogic.createCIRtreeNEW(fanout, fillFactor, dimension, numClusters, numMoves);
         } else if(selectedSpatialIndex == SpatialIndexType.CDIR) {
-            indexLogic.createCDIRtree(fanout, fillFactor, dimension, maxWord, betaArea, numClusters, numMoves);
-            //indexLogic.createCDIRtreeNEW(fanout, fillFactor, dimension, maxWord, betaArea, numClusters, numMoves);
+            //indexLogic.createCDIRtree(fanout, fillFactor, dimension, maxWord, betaArea, numClusters, numMoves);
+            indexLogic.createCDIRtreeNEW(fanout, fillFactor, dimension, maxWord, betaArea, numClusters, numMoves);
         } else {
             logger.error("Invalid Spatial-Index type selected: {}", selectedSpatialIndex.toString());
             System.exit(-1);

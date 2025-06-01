@@ -5,7 +5,6 @@ import org.ual.algorithm.aggregator.AggregatorFactory;
 import org.ual.algorithm.aggregator.IAggregator;
 import org.ual.document.WeightCompute;
 import org.ual.documentindex.HashMapInvertedFileIndex;
-import org.ual.documentindex.IDocumentIndex;
 import org.ual.query.Query;
 import org.ual.querytype.AggregateSKNNQuery;
 import org.ual.querytype.SKNNQuery;
@@ -15,15 +14,12 @@ import org.ual.spatialindex.rtree.Statistics;
 import org.ual.spatialindex.spatialindex.*;
 import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.spatialindex.storage.HashMapDocumentStore;
-import org.ual.spatialindex.storage.IStore; // Make sure this is imported
 // Remove AbstractDocumentStore if not directly used in this revised setup
 // import org.ual.spatialindex.storage.AbstractDocumentStore;
-import org.ual.spatialindex.storage.Weight;
-import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.NodeStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatiotextualindex.irtree.IRTreeNEW; // Assuming IRTreeNEW is in this package
+import org.ual.spatiotextualindex.irtree.IRTree;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -34,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // (e.g., as static nested classes, or in the same package/file for testing)
 
 class IRTreeTest {
-    private IRTreeNEW tree;
+    private IRTree tree;
     private NodeStorageManager storageManager;
     private PropertySet propertySet;
     private DatasetParameters datasetParameters;
@@ -62,9 +58,9 @@ class IRTreeTest {
         propertySet.setProperty("NearMinimumOverlapFactor", 2);
         datasetParameters = ParametersFactory.getParameters(Dataset.ORIGINAL_SET);
 
-        // 2. Initialize IRTreeNEW instance
-        // The IRTreeNEW constructor might use datasetParameters to configure itself.
-        tree = new IRTreeNEW(propertySet, storageManager, datasetParameters);
+        // 2. Initialize IRTree instance
+        // The IRTree constructor might use datasetParameters to configure itself.
+        tree = new IRTree(propertySet, storageManager, datasetParameters);
 
         // 3. Define sample spatial and textual data
         queryPointInRegion = new Point(new double[]{10.0, 20.0});
@@ -101,14 +97,14 @@ class IRTreeTest {
         documentIndex = new HashMapInvertedFileIndex(0);
 
 
-        // Assuming IRTreeNEW.createIRTree correctly utilizes the weightStore and documentIndex
+        // Assuming IRTree.createIRTree correctly utilizes the weightStore and documentIndex
         // for subsequent queries, or makes them available internally.
         tree.createIRTree(weightStore, documentIndex);
     }
 
     @Test
     void testTreeInitializationAndTextualIntegration() {
-        assertNotNull(tree, "IRTreeNEW instance should be created.");
+        assertNotNull(tree, "IRTree instance should be created.");
         Statistics stats = (Statistics) tree.getStatistics();
         assertNotNull(stats, "Statistics object should not be null.");
         assertTrue(stats.getNumberOfData() >= sampleSpatialObjects.size(), "Tree should contain the inserted spatial objects.");
@@ -127,7 +123,7 @@ class IRTreeTest {
         Statistics stats = (Statistics) tree.getStatistics();
         assertNotNull(stats, "Statistics object should not be null.");
         assertTrue(stats.getNumberOfNodes() > 0, "Tree should contain nodes.");
-        // More specific structural checks can be added if IRTreeNEW exposes relevant details
+        // More specific structural checks can be added if IRTree exposes relevant details
     }
 
     @Test

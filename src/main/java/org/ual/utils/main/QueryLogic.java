@@ -9,16 +9,11 @@ import org.ual.querytype.AggregateSKNNQuery;
 import org.ual.querytype.SKNNQuery;
 //import org.ual.querytype.knn.TopkKnnQuery;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatialindex.rtreebase.BaseRTree;
-import org.ual.spatialindex.rtreelegacy.RTree;
-import org.ual.spatialindex.rtreeenhancedlegacy.RTreeEnhanced;
 import org.ual.spatialindex.spatialindex.ISpatioTextualIndex;
 import org.ual.spatiotextualindex.cdirtree.CDIRTree;
 import org.ual.spatiotextualindex.cirtree.CIRTree;
 import org.ual.spatiotextualindex.dirtree.DIRTree;
-import org.ual.spatiotextualindex.dirtree.DIRTreeNEW;
 import org.ual.spatiotextualindex.irtree.IRTree;
-import org.ual.spatiotextualindex.irtree.IRTreeNEW;
 import org.ual.utils.ResultQueryTotal;
 import org.ual.utils.io.QueryResultWriter;
 import org.ual.utils.stats.QueryStats;
@@ -276,25 +271,26 @@ public class QueryLogic {
 //            tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
 //        }
 
-        ISpatioTextualIndex tree;
-        if(IndexLogic.spatialIndex instanceof RTree) {
-            RTree.alphaDistribution = alphaDistribution;
-            tree = new IRTree((RTree) IndexLogic.spatialIndex);
-        } else if(IndexLogic.spatialIndex instanceof RTreeEnhanced) {
-            RTreeEnhanced.alphaDistribution = alphaDistribution;
-            tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
-        } else if(IndexLogic.spatialIndex instanceof IRTreeNEW) {
-            tree = (IRTreeNEW) IndexLogic.spatialIndex;
-            //((IRTreeNEW)tree).setAlphaDistribution((float) alphaDistribution);
-        } else if(IndexLogic.spatialIndex instanceof DIRTreeNEW) {
-            tree = (DIRTreeNEW) IndexLogic.spatialIndex;
-        } else if(IndexLogic.spatialIndex instanceof CIRTree) {
-            tree = (CIRTree) IndexLogic.spatialIndex;
-        } else if(IndexLogic.spatialIndex instanceof CDIRTree) {
-            tree = (CDIRTree) IndexLogic.spatialIndex;
-        } else {
-            throw new IllegalArgumentException("Unsupported spatial index type: " + IndexLogic.spatialIndex.getClass().getName());
-        }
+        // TODO CLEANUP THIS CODE
+        ISpatioTextualIndex tree = (ISpatioTextualIndex) IndexLogic.spatialIndex;
+//        if(IndexLogic.spatialIndex instanceof RTree) {
+//            RTree.alphaDistribution = alphaDistribution;
+//            tree = new IRTree((RTree) IndexLogic.spatialIndex);
+//        } else if(IndexLogic.spatialIndex instanceof RTreeEnhanced) {
+//            RTreeEnhanced.alphaDistribution = alphaDistribution;
+//            tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
+//        } else if(IndexLogic.spatialIndex instanceof IRTree) {
+//            tree = (IRTree) IndexLogic.spatialIndex;
+//            //((IRTree)tree).setAlphaDistribution((float) alphaDistribution);
+//        } else if(IndexLogic.spatialIndex instanceof DIRTree) {
+//            tree = (DIRTree) IndexLogic.spatialIndex;
+//        } else if(IndexLogic.spatialIndex instanceof CIRTree) {
+//            tree = (CIRTree) IndexLogic.spatialIndex;
+//        } else if(IndexLogic.spatialIndex instanceof CDIRTree) {
+//            tree = (CDIRTree) IndexLogic.spatialIndex;
+//        } else {
+//            throw new IllegalArgumentException("Unsupported spatial index type: " + IndexLogic.spatialIndex.getClass().getName());
+//        }
 
         // 1. Generate queries (Keep outside to not measure creation time)
         //List<GNNKQuery> gnnkQueries = GNNKQueryGenerator.generateGNNKQuery(numberOfQueries , groupSize, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage, aggregator);
@@ -539,25 +535,26 @@ public class QueryLogic {
 //            tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
 //        }
 
-        ISpatioTextualIndex tree;
-        if(IndexLogic.spatialIndex instanceof RTree) {
-            RTree.alphaDistribution = alphaDistribution;
-            tree = new IRTree((RTree) IndexLogic.spatialIndex);
-        } else if(IndexLogic.spatialIndex instanceof RTreeEnhanced) {
-            RTreeEnhanced.alphaDistribution = alphaDistribution;
-            tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
-        } else if(IndexLogic.spatialIndex instanceof IRTreeNEW) {
-            tree = (IRTreeNEW) IndexLogic.spatialIndex;
-            //((IRTreeNEW)tree).setAlphaDistribution((float) alphaDistribution);
-        } else if(IndexLogic.spatialIndex instanceof DIRTreeNEW) {
-            tree = (DIRTreeNEW) IndexLogic.spatialIndex;
-        } else if(IndexLogic.spatialIndex instanceof CIRTree) {
-            tree = (CIRTree) IndexLogic.spatialIndex;
-        } else if(IndexLogic.spatialIndex instanceof CDIRTree) {
-            tree = (CDIRTree) IndexLogic.spatialIndex;
-        } else {
-            throw new IllegalArgumentException("Unsupported spatial index type: " + IndexLogic.spatialIndex.getClass().getName());
-        }
+        // TODO CLEANUP THIS CODE
+        ISpatioTextualIndex tree = (ISpatioTextualIndex) IndexLogic.spatialIndex;
+//        if(IndexLogic.spatialIndex instanceof RTree) {
+//            RTree.alphaDistribution = alphaDistribution;
+//            tree = new IRTree((RTree) IndexLogic.spatialIndex);
+//        } else if(IndexLogic.spatialIndex instanceof RTreeEnhanced) {
+//            RTreeEnhanced.alphaDistribution = alphaDistribution;
+//            tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
+//        } else if(IndexLogic.spatialIndex instanceof IRTree) {
+//            tree = (IRTree) IndexLogic.spatialIndex;
+//            //((IRTree)tree).setAlphaDistribution((float) alphaDistribution);
+//        } else if(IndexLogic.spatialIndex instanceof DIRTree) {
+//            tree = (DIRTree) IndexLogic.spatialIndex;
+//        } else if(IndexLogic.spatialIndex instanceof CIRTree) {
+//            tree = (CIRTree) IndexLogic.spatialIndex;
+//        } else if(IndexLogic.spatialIndex instanceof CDIRTree) {
+//            tree = (CDIRTree) IndexLogic.spatialIndex;
+//        } else {
+//            throw new IllegalArgumentException("Unsupported spatial index type: " + IndexLogic.spatialIndex.getClass().getName());
+//        }
 
         // 1. Generate queries (Keep outside to not measure creation time)
         //List<GNNKQuery> gnnkQueries = GNNKQueryGenerator.generateGNNKQuery(numberOfQueries , groupSize, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage, aggregator);
@@ -777,25 +774,26 @@ public class QueryLogic {
 //            tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
 //        }
 
-        ISpatioTextualIndex tree;
-        if(IndexLogic.spatialIndex instanceof RTree) {
-            RTree.alphaDistribution = alphaDistribution;
-            tree = new IRTree((RTree) IndexLogic.spatialIndex);
-        } else if(IndexLogic.spatialIndex instanceof RTreeEnhanced) {
-            RTreeEnhanced.alphaDistribution = alphaDistribution;
-            tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
-        } else if(IndexLogic.spatialIndex instanceof IRTreeNEW) {
-            tree = (IRTreeNEW) IndexLogic.spatialIndex;
-            //((IRTreeNEW)tree).setAlphaDistribution((float) alphaDistribution);
-        } else if(IndexLogic.spatialIndex instanceof DIRTreeNEW) {
-            tree = (DIRTreeNEW) IndexLogic.spatialIndex;
-        } else if(IndexLogic.spatialIndex instanceof CIRTree) {
-            tree = (CIRTree) IndexLogic.spatialIndex;
-        } else if(IndexLogic.spatialIndex instanceof CDIRTree) {
-            tree = (CDIRTree) IndexLogic.spatialIndex;
-        } else {
-            throw new IllegalArgumentException("Unsupported spatial index type: " + IndexLogic.spatialIndex.getClass().getName());
-        }
+        // TODO CLEANUP THIS CODE
+        ISpatioTextualIndex tree = (ISpatioTextualIndex) IndexLogic.spatialIndex;
+//        if(IndexLogic.spatialIndex instanceof RTree) {
+//            RTree.alphaDistribution = alphaDistribution;
+//            tree = new IRTree((RTree) IndexLogic.spatialIndex);
+//        } else if(IndexLogic.spatialIndex instanceof RTreeEnhanced) {
+//            RTreeEnhanced.alphaDistribution = alphaDistribution;
+//            tree = new DIRTree((RTreeEnhanced) IndexLogic.spatialIndex);
+//        } else if(IndexLogic.spatialIndex instanceof IRTree) {
+//            tree = (IRTree) IndexLogic.spatialIndex;
+//            //((IRTree)tree).setAlphaDistribution((float) alphaDistribution);
+//        } else if(IndexLogic.spatialIndex instanceof DIRTree) {
+//            tree = (DIRTree) IndexLogic.spatialIndex;
+//        } else if(IndexLogic.spatialIndex instanceof CIRTree) {
+//            tree = (CIRTree) IndexLogic.spatialIndex;
+//        } else if(IndexLogic.spatialIndex instanceof CDIRTree) {
+//            tree = (CDIRTree) IndexLogic.spatialIndex;
+//        } else {
+//            throw new IllegalArgumentException("Unsupported spatial index type: " + IndexLogic.spatialIndex.getClass().getName());
+//        }
 
         // 1. Generate queries (Keep outside to not measure creation time)
         //List<GNNKQuery> gnnkQueries = GNNKQueryGenerator.generateGNNKQuery(numberOfQueries , groupSize, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage, aggregator);

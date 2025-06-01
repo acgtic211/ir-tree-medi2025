@@ -2,8 +2,6 @@ package org.ual.documentindex;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.ual.spatialindex.rtreelegacy.RTree;
-import org.ual.spatialindex.rtreeenhancedlegacy.RTreeEnhanced;
 import org.ual.spatialindex.storage.WeightEntry;
 
 import java.util.*;
@@ -130,46 +128,46 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
     }
 
 
-    // TODO OLD ACCESING STATIC VARIABLES
-    @Deprecated
-    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhance(int nodeId) {
-        load(nodeId);
-
-        // Pre-allocate with initialized ArrayLists to avoid nulls and set() calls
-        ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(RTree.numOfClusters);
-        for (int i = 0; i < RTree.numOfClusters; i++) {
-            pseudoDoc.add(new ArrayList<>());
-        }
-
-        // Process each term's inverted list
-        for (InvertedListEntry invListEntry : invertedList.values()) {
-            // Only allocate the array when needed
-            double[] maxWeight = new double[RTree.numOfClusters];
-            Arrays.fill(maxWeight, Double.NEGATIVE_INFINITY);
-
-            // Find max weights per cluster in a single pass
-            for (PlEntry plEntry : invListEntry.pl) {
-                int cluster = plEntry.cluster;
-                if (plEntry.weight > maxWeight[cluster]) {
-                    maxWeight[cluster] = plEntry.weight;
-                }
-            }
-
-            // Add non-empty entries to pseudoDoc
-            int term = invListEntry.term;
-            for (int j = 0; j < RTree.numOfClusters; j++) {
-                if (maxWeight[j] > Double.NEGATIVE_INFINITY) {
-                    pseudoDoc.get(j).add(new WeightEntry(term, maxWeight[j]));
-                }
-            }
-        }
-
-        // Store and clear the inverted list
-        nodeInvListStorage.put(nodeId, new HashMap<>(invertedList));
-        invertedList.clear();
-
-        return pseudoDoc;
-    }
+    // TODO OLD ACCESING STATIC VARIABLES DELETE
+//    @Deprecated
+//    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhance(int nodeId) {
+//        load(nodeId);
+//
+//        // Pre-allocate with initialized ArrayLists to avoid nulls and set() calls
+//        ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(RTree.numOfClusters);
+//        for (int i = 0; i < RTree.numOfClusters; i++) {
+//            pseudoDoc.add(new ArrayList<>());
+//        }
+//
+//        // Process each term's inverted list
+//        for (InvertedListEntry invListEntry : invertedList.values()) {
+//            // Only allocate the array when needed
+//            double[] maxWeight = new double[RTree.numOfClusters];
+//            Arrays.fill(maxWeight, Double.NEGATIVE_INFINITY);
+//
+//            // Find max weights per cluster in a single pass
+//            for (PlEntry plEntry : invListEntry.pl) {
+//                int cluster = plEntry.cluster;
+//                if (plEntry.weight > maxWeight[cluster]) {
+//                    maxWeight[cluster] = plEntry.weight;
+//                }
+//            }
+//
+//            // Add non-empty entries to pseudoDoc
+//            int term = invListEntry.term;
+//            for (int j = 0; j < RTree.numOfClusters; j++) {
+//                if (maxWeight[j] > Double.NEGATIVE_INFINITY) {
+//                    pseudoDoc.get(j).add(new WeightEntry(term, maxWeight[j]));
+//                }
+//            }
+//        }
+//
+//        // Store and clear the inverted list
+//        nodeInvListStorage.put(nodeId, new HashMap<>(invertedList));
+//        invertedList.clear();
+//
+//        return pseudoDoc;
+//    }
 
         // TODO ORIGINAL
 //    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhance(int nodeId) {
@@ -204,42 +202,42 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
 //        return pseudoDoc;
 //    }
 
-    // TODO ORIGINAL
-    @Override
-    @Deprecated
-    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhanceDIRTree(int nodeId) {
-        //ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(Collections.nCopies(RTreeEnhanced.numOfClusters, new ArrayList<>()));
-
-        // Create separate ArrayList instances for each cluster
-        ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(RTreeEnhanced.numOfClusters);
-        for (int i = 0; i < RTreeEnhanced.numOfClusters; i++) {
-            pseudoDoc.add(new ArrayList<>());
-        }
-
-        load(nodeId);
-        logger.debug("DIR-tree nodeId: {}", nodeId);
-
-        for (InvertedListEntry invListEntry : invertedList.values()) {
-            double[] maxWeight = new double[RTreeEnhanced.numOfClusters];
-            Arrays.fill(maxWeight, Double.NEGATIVE_INFINITY);
-
-            for (PlEntry plEntry : invListEntry.pl) {
-                maxWeight[plEntry.cluster] = Math.max(maxWeight[plEntry.cluster], plEntry.weight);
-                logger.debug("ClusterDIR Term: {} - DocID: {} - Cluster: {} - Weight: {}", invListEntry.term, plEntry.documentId, plEntry.cluster, plEntry.weight);
-            }
-
-            for (int j = 0; j < maxWeight.length; j++) {
-                if (maxWeight[j] != Double.NEGATIVE_INFINITY) {
-                    pseudoDoc.get(j).add(new WeightEntry(invListEntry.term, maxWeight[j]));
-                }
-            }
-        }
-
-        nodeInvListStorage.put(nodeId, new HashMap<>(invertedList));
-        invertedList.clear();
-
-        return pseudoDoc;
-    }
+    // TODO ORIGINAL DELETE
+//    @Override
+//    @Deprecated
+//    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhanceDIRTree(int nodeId) {
+//        //ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(Collections.nCopies(RTreeEnhanced.numOfClusters, new ArrayList<>()));
+//
+//        // Create separate ArrayList instances for each cluster
+//        ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(RTreeEnhanced.numOfClusters);
+//        for (int i = 0; i < RTreeEnhanced.numOfClusters; i++) {
+//            pseudoDoc.add(new ArrayList<>());
+//        }
+//
+//        load(nodeId);
+//        logger.debug("DIR-tree nodeId: {}", nodeId);
+//
+//        for (InvertedListEntry invListEntry : invertedList.values()) {
+//            double[] maxWeight = new double[RTreeEnhanced.numOfClusters];
+//            Arrays.fill(maxWeight, Double.NEGATIVE_INFINITY);
+//
+//            for (PlEntry plEntry : invListEntry.pl) {
+//                maxWeight[plEntry.cluster] = Math.max(maxWeight[plEntry.cluster], plEntry.weight);
+//                logger.debug("ClusterDIR Term: {} - DocID: {} - Cluster: {} - Weight: {}", invListEntry.term, plEntry.documentId, plEntry.cluster, plEntry.weight);
+//            }
+//
+//            for (int j = 0; j < maxWeight.length; j++) {
+//                if (maxWeight[j] != Double.NEGATIVE_INFINITY) {
+//                    pseudoDoc.get(j).add(new WeightEntry(invListEntry.term, maxWeight[j]));
+//                }
+//            }
+//        }
+//
+//        nodeInvListStorage.put(nodeId, new HashMap<>(invertedList));
+//        invertedList.clear();
+//
+//        return pseudoDoc;
+//    }
 
 
 //    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhanceDIRTree(int nodeId) {

@@ -22,12 +22,10 @@ import org.ual.spatialindex.storage.HashMapDocumentStore;
 import org.ual.spatialindex.storagemanager.NodeStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
 import org.ual.spatiotextualindex.cdirtree.CDIRTree;
-import org.ual.spatiotextualindex.dirtree.DIRTreeNEW;
 
 import java.util.*;
 import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -100,8 +98,8 @@ public class CDIRTreeTest {
         double smoothingFactor = 0.5;
         WeightCompute.ComputeTermWeights(sampleTextualObjects, weightStore, smoothingFactor);
 
-        // 2. Initialize DIRTreeNEW instance
-        // The DIRTreeNEW constructor might use datasetParameters to configure itself.
+        // 2. Initialize DIRTree instance
+        // The DIRTree constructor might use datasetParameters to configure itself.
         tree = new CDIRTree(propertySet, storageManager, weightStore, datasetParameters);
 
         HashSet<Integer> documentIds;
@@ -114,14 +112,14 @@ public class CDIRTreeTest {
         documentIndex = new HashMapInvertedFileIndex(numberOfClusters);
 
 
-        // Assuming IRTreeNEW.createIRTree correctly utilizes the weightStore and documentIndex
+        // Assuming IRTree.createIRTree correctly utilizes the weightStore and documentIndex
         // for subsequent queries, or makes them available internally.
         tree.createCDIRTree(clusterTree, weightStore, documentIndex);
     }
 
     @Test
     void testTreeInitializationAndTextualIntegration() {
-        assertNotNull(tree, "DIRTreeNEW instance should be created.");
+        assertNotNull(tree, "DIRTree instance should be created.");
         Statistics stats = (Statistics) tree.getStatistics();
         assertNotNull(stats, "Statistics object should not be null.");
         assertTrue(stats.getNumberOfData() >= sampleSpatialObjects.size(), "Tree should contain the inserted spatial objects.");
@@ -138,7 +136,7 @@ public class CDIRTreeTest {
         Statistics stats = (Statistics) tree.getStatistics();
         assertNotNull(stats, "Statistics object should not be null.");
         assertTrue(stats.getNumberOfNodes() > 0, "Tree should contain nodes.");
-        // More specific structural checks can be added if IRTreeNEW exposes relevant details
+        // More specific structural checks can be added if IRTree exposes relevant details
     }
 
     @Test

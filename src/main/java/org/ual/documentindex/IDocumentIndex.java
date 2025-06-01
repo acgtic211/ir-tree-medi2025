@@ -15,10 +15,10 @@ public interface IDocumentIndex {
     void addDocument(int nodeId, int docId, ArrayList<WeightEntry> document);
     void addDocument(int nodeId, int docId, ArrayList<WeightEntry> document, int cluster);
     ArrayList<WeightEntry> store(int nodeId);
-    @Deprecated
-    ArrayList<ArrayList<WeightEntry>> storeClusterEnhance(int nodeId);
-    @Deprecated
-    ArrayList<ArrayList<WeightEntry>> storeClusterEnhanceDIRTree(int nodeId);
+//    @Deprecated
+//    ArrayList<ArrayList<WeightEntry>> storeClusterEnhance(int nodeId);
+//    @Deprecated
+//    ArrayList<ArrayList<WeightEntry>> storeClusterEnhanceDIRTree(int nodeId);
     ArrayList<PlEntry> read(int keyword);
     HashMap<Integer, Double> rankingSum(ArrayList<Integer> keywords);
     HashMap<Integer, Double> rankingSum(List<Integer> keywords, List<Double> keywordWeights);

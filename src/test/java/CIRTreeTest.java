@@ -70,8 +70,8 @@ public class CIRTreeTest {
         datasetParameters = ParametersFactory.getParameters(Dataset.ORIGINAL_SET);
 
 
-        // 2. Initialize IRTreeNEW instance
-        // The IRTreeNEW constructor might use datasetParameters to configure itself.
+        // 2. Initialize IRTree instance
+        // The IRTree constructor might use datasetParameters to configure itself.
         tree = new CIRTree(propertySet, storageManager, datasetParameters);
 
         // 3. Define sample spatial and textual data
@@ -108,7 +108,7 @@ public class CIRTreeTest {
         clusterTree = KMean.calculateKMean(weightStore, numberOfClusters, numberOfMoves);
         documentIndex = new HashMapInvertedFileIndex(numberOfClusters);
 
-        // Assuming IRTreeNEW.createIRTree correctly utilizes the weightStore and documentIndex
+        // Assuming IRTree.createIRTree correctly utilizes the weightStore and documentIndex
         // for subsequent queries, or makes them available internally.
         tree.createCIRTree(clusterTree, weightStore, documentIndex);
     }
@@ -152,7 +152,7 @@ public class CIRTreeTest {
         Statistics stats = (Statistics) tree.getStatistics();
         assertNotNull(stats, "Statistics object should not be null.");
         assertTrue(stats.getNumberOfNodes() > 0, "Tree should contain nodes.");
-        // More specific structural checks can be added if IRTreeNEW exposes relevant details
+        // More specific structural checks can be added if IRTree exposes relevant details
     }
 
     @Test

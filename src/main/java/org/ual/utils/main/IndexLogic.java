@@ -9,8 +9,6 @@ import org.ual.documentindex.ArrayListInvertedFileIndex;
 import org.ual.documentindex.IDocumentIndex;
 import org.ual.documentindex.HashMapInvertedFileIndex;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatialindex.rtreelegacy.RTree;
-import org.ual.spatialindex.rtreeenhancedlegacy.RTreeEnhanced;
 import org.ual.spatialindex.spatialindex.ISpatialIndex;
 import org.ual.spatialindex.spatialindex.SpatialIndex;
 import org.ual.spatialindex.storage.AbstractDocumentStore;
@@ -73,23 +71,24 @@ public class IndexLogic {
      *                                              R-tree Builders
      ********************************************************************************************************************/
 
-    private void createRtree(int fanout, double fillFactor, int dimension) {
-        logger.info("Creating R-Tree with parameters: \nfanout:{} \nfillfactor:{} \ndimensions:{}", fanout, fillFactor, dimension);
-        spatialIndex = BuildRTree.buildRTree(datasetParameters, fanout, fillFactor, dimension);
-        logger.info("Done");
-    }
-
-    private void createRtreeWithBulkLoading(int fanout, double fillFactor, int dimension, RTree.BulkLoadMethod bulkLoadMethod) {//int indexCapacity, int leafCapacity, int pageSize, int numPages) {
-        logger.info("Creating R-Tree using BulkLoading STR with parameters: \nfanout:{} \nfillfactor:{} \ndimensions:{}", fanout, fillFactor, dimension);
-        spatialIndex = BuildRTree.buildRTreeSTR(datasetParameters, fanout, fillFactor, dimension, bulkLoadMethod);//indexCapacity, leafCapacity, pageSize, numPages);
-        logger.info("Done");
-    }
-
-    private void createEnhancedRtree(int fanout, double fillFactor, int dimension, int maxWord, double betaArea) {
-        logger.info("Creating Enhanced R-Tree with parameters: \nfanout:{} \nfillfactor:{} \ndimensions:{} \nmaxWord:{} \nbetaArea:{}", fanout, fillFactor, dimension, maxWord, betaArea);
-        spatialIndex = BuildRTreeEnhanced.buildEnhancedRTree(datasetParameters, fanout, fillFactor, dimension, maxWord, weightIndex, betaArea);
-        logger.info("Done");
-    }
+    // TODO DELETE THESE METHODS
+//    private void createRtree(int fanout, double fillFactor, int dimension) {
+//        logger.info("Creating R-Tree with parameters: \nfanout:{} \nfillfactor:{} \ndimensions:{}", fanout, fillFactor, dimension);
+//        spatialIndex = BuildRTree.buildRTree(datasetParameters, fanout, fillFactor, dimension);
+//        logger.info("Done");
+//    }
+//
+//    private void createRtreeWithBulkLoading(int fanout, double fillFactor, int dimension, RTree.BulkLoadMethod bulkLoadMethod) {//int indexCapacity, int leafCapacity, int pageSize, int numPages) {
+//        logger.info("Creating R-Tree using BulkLoading STR with parameters: \nfanout:{} \nfillfactor:{} \ndimensions:{}", fanout, fillFactor, dimension);
+//        spatialIndex = BuildRTree.buildRTreeSTR(datasetParameters, fanout, fillFactor, dimension, bulkLoadMethod);//indexCapacity, leafCapacity, pageSize, numPages);
+//        logger.info("Done");
+//    }
+//
+//    private void createEnhancedRtree(int fanout, double fillFactor, int dimension, int maxWord, double betaArea) {
+//        logger.info("Creating Enhanced R-Tree with parameters: \nfanout:{} \nfillfactor:{} \ndimensions:{} \nmaxWord:{} \nbetaArea:{}", fanout, fillFactor, dimension, maxWord, betaArea);
+//        spatialIndex = BuildRTreeEnhanced.buildEnhancedRTree(datasetParameters, fanout, fillFactor, dimension, maxWord, weightIndex, betaArea);
+//        logger.info("Done");
+//    }
 
 
 
@@ -97,67 +96,68 @@ public class IndexLogic {
      *                                              IRTree Builders
      ********************************************************************************************************************/
 
-    public void createIRtree(int fanout, double fillFactor, int dimension) {
-        // 1. Build the RTree index with the spatial data
-        createRtree(fanout, fillFactor, dimension);
-
-        // 2. Build the IRTree index with spatio-textual data
-        logger.info("Creating IR-Tree");
-        //invertedFile = BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex);
-        BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex, invertedFile);
-        logger.info("Done");
-    }
-
-
-    public void createIRtreeWithBulkLoading(int fanout, double fillFactor, int dimension, RTree.BulkLoadMethod bulkLoadMethod) {//int indexCapacity, int leafCapacity, int pageSize, int numPages) {
-        // 1. Build the RTree index with spatial data using Bulk Loading
-        createRtreeWithBulkLoading(fanout, fillFactor, dimension, bulkLoadMethod);//indexCapacity, leafCapacity, pageSize, numPages);
-
-        // 2. Build the IRTree index with spatio-textual data
-        logger.info("Creating IR-Tree based on Bulk Loading R-Tree");
-        //invertedFile = BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex);
-        BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex, invertedFile);
-        logger.info("Done");
-    }
-
-    public void createDIRtree(int fanout, double fillFactor, int dimension, int maxWord, double betaArea) {
-        // Build Enhanced RTree index with location data
-        createEnhancedRtree(fanout, fillFactor, dimension, maxWord, betaArea);
-
-        DIRTree.alphaDistribution = 0.5;
-        // Build DIRTree index with spatio-textual data
-        logger.info("Creating DIR-Tree");
-        //invertedFile = BuildDIRTree.buildTreeDIR((RTreeEnhanced) spatialIndex, weightIndex);
-        BuildDIRTree.buildTreeDIR((RTreeEnhanced) spatialIndex, weightIndex, invertedFile);
-        logger.info("Done");
-    }
-
-    public void createCIRtree(int fanout, double fillFactor, int dimension, int numClusters, int numMoves) {
-        // Calculate cluster file with Kmean
-        createClusterTree(numClusters, numMoves);
-
-        // Build RTree index with location data
-        createRtree(fanout, fillFactor, dimension);
-
-        // Build IRTree index with spatio-textual data
-        logger.info("Creating CIR-Tree...");
-        BuildCIRTree.buildTreeCIR((RTree) spatialIndex, weightIndex, clusterTree, invertedFile, numClusters);
-        logger.info("Done");
-    }
-
-    public void createCDIRtree(int fanout, double fillFactor, int dimension, int maxWord, double betaArea, int numClusters, int numMoves) {
-        // Calculate cluster file with Kmean
-        createClusterTree(numClusters, numMoves);
-        DIRTree.alphaDistribution = 0.5;
-
-        // Build Enhanced RTree index with location data
-        createEnhancedRtree(fanout, fillFactor, dimension, maxWord, betaArea);
-
-        // Build IRTree index with spatio-textual data
-        logger.info("Creating CDIR-Tree...");
-        BuildCDIRTree.buildTreeCDIR((RTreeEnhanced) spatialIndex, weightIndex, clusterTree, invertedFile, numClusters);
-        logger.info("Done");
-    }
+    // TODO DELETE THESE METHODS
+//    public void createIRtree(int fanout, double fillFactor, int dimension) {
+//        // 1. Build the RTree index with the spatial data
+//        createRtree(fanout, fillFactor, dimension);
+//
+//        // 2. Build the IRTree index with spatio-textual data
+//        logger.info("Creating IR-Tree");
+//        //invertedFile = BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex);
+//        BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex, invertedFile);
+//        logger.info("Done");
+//    }
+//
+//
+//    public void createIRtreeWithBulkLoading(int fanout, double fillFactor, int dimension, RTree.BulkLoadMethod bulkLoadMethod) {//int indexCapacity, int leafCapacity, int pageSize, int numPages) {
+//        // 1. Build the RTree index with spatial data using Bulk Loading
+//        createRtreeWithBulkLoading(fanout, fillFactor, dimension, bulkLoadMethod);//indexCapacity, leafCapacity, pageSize, numPages);
+//
+//        // 2. Build the IRTree index with spatio-textual data
+//        logger.info("Creating IR-Tree based on Bulk Loading R-Tree");
+//        //invertedFile = BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex);
+//        BuildIRTree.buildTreeIR((RTree) spatialIndex, weightIndex, invertedFile);
+//        logger.info("Done");
+//    }
+//
+//    public void createDIRtree(int fanout, double fillFactor, int dimension, int maxWord, double betaArea) {
+//        // Build Enhanced RTree index with location data
+//        createEnhancedRtree(fanout, fillFactor, dimension, maxWord, betaArea);
+//
+//        DIRTree.alphaDistribution = 0.5;
+//        // Build DIRTree index with spatio-textual data
+//        logger.info("Creating DIR-Tree");
+//        //invertedFile = BuildDIRTree.buildTreeDIR((RTreeEnhanced) spatialIndex, weightIndex);
+//        BuildDIRTree.buildTreeDIR((RTreeEnhanced) spatialIndex, weightIndex, invertedFile);
+//        logger.info("Done");
+//    }
+//
+//    public void createCIRtree(int fanout, double fillFactor, int dimension, int numClusters, int numMoves) {
+//        // Calculate cluster file with Kmean
+//        createClusterTree(numClusters, numMoves);
+//
+//        // Build RTree index with location data
+//        createRtree(fanout, fillFactor, dimension);
+//
+//        // Build IRTree index with spatio-textual data
+//        logger.info("Creating CIR-Tree...");
+//        BuildCIRTree.buildTreeCIR((RTree) spatialIndex, weightIndex, clusterTree, invertedFile, numClusters);
+//        logger.info("Done");
+//    }
+//
+//    public void createCDIRtree(int fanout, double fillFactor, int dimension, int maxWord, double betaArea, int numClusters, int numMoves) {
+//        // Calculate cluster file with Kmean
+//        createClusterTree(numClusters, numMoves);
+//        DIRTree.alphaDistribution = 0.5;
+//
+//        // Build Enhanced RTree index with location data
+//        createEnhancedRtree(fanout, fillFactor, dimension, maxWord, betaArea);
+//
+//        // Build IRTree index with spatio-textual data
+//        logger.info("Creating CDIR-Tree...");
+//        BuildCDIRTree.buildTreeCDIR((RTreeEnhanced) spatialIndex, weightIndex, clusterTree, invertedFile, numClusters);
+//        logger.info("Done");
+//    }
 
 
     public void createHashMapTextualIndex(int numberOfClusters) {
