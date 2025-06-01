@@ -2,15 +2,16 @@ package org.ual.spatiotextualindex.irtree;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.ual.documentindex.InvertedFile;
+import org.ual.documentindex.IDocumentIndex;
 import org.ual.query.Query;
 import org.ual.querytype.*;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatialindex.rtree.Node;
-import org.ual.spatialindex.rtree.RTree;
+import org.ual.spatialindex.rtreelegacy.Node;
+import org.ual.spatialindex.rtreelegacy.RTree;
 import org.ual.spatialindex.spatialindex.*;
 import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
+import org.ual.utils.main.StatisticsLogic;
 
 import java.util.*;
 
@@ -32,7 +33,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
      * where objects are sorted according to the decreasing value of their costs.
      */
     @Override
-    public List<AggregateSKNNQuery.Result> gnnkBaseline(InvertedFile invertedFile, AggregateSKNNQuery gnnkQuery, int topk) {
+    public List<AggregateSKNNQuery.Result> gnnkBaseline(IDocumentIndex invertedFile, AggregateSKNNQuery gnnkQuery, int topk) {
         LinkedList<NNEntryExtended> list = new LinkedList<>();
         NNEntryExtended root = new NNEntryExtended(new RtreeEntry(rootID, false), new Cost(0, 0, 0));
         list.add(root);
@@ -91,7 +92,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
      * where objects are sorted according to the decreasing value of their costs.
      */
     @Override
-    public List<AggregateSKNNQuery.Result> sgnnkBaseline(InvertedFile invertedFile, AggregateSKNNQuery sgnnkQuery, int topk) {
+    public List<AggregateSKNNQuery.Result> sgnnkBaseline(IDocumentIndex invertedFile, AggregateSKNNQuery sgnnkQuery, int topk) {
         LinkedList<NNEntryExtended> list = new LinkedList<>();
         NNEntryExtended root = new NNEntryExtended(new RtreeEntry(rootID, false), new Cost(0, 0, 0));
         list.add(root);
@@ -173,17 +174,23 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
         return results;
     }
 
+    //float readTime = 0;
+    //float costTime = 0;
+
     /**
      * @return A list of objects with size at most k,
      * where objects are sorted according to the decreasing value of their costs.
      */
     @Override
-    public List<AggregateSKNNQuery.Result> gnnk(InvertedFile invertedFile, AggregateSKNNQuery gnnkQuery, int topk) {
+    public List<AggregateSKNNQuery.Result> gnnk(IDocumentIndex invertedFile, AggregateSKNNQuery gnnkQuery, int topk) {
         PriorityQueue<NNEntryExtended> queue = new PriorityQueue<>();
         NNEntryExtended root = new NNEntryExtended(new RtreeEntry(rootID, false), new Cost(0, 0, 0));
         queue.add(root);
 
         List<AggregateSKNNQuery.Result> results = new ArrayList<>();
+
+        //readTime = 0;
+        //costTime = 0;
 
         while (!queue.isEmpty() && results.size() < topk) {
             NNEntryExtended first = queue.poll();
@@ -192,11 +199,19 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
             if (rTreeEntry.isLeafEntry) {
                 results.add(new AggregateSKNNQuery.Result(first.entry.getIdentifier(), first.cost));
             } else {
+                StatisticsLogic.startTimeMeasurement();
                 Node n = readNode(rTreeEntry.getIdentifier());
+                StatisticsLogic.stopTimeMeasurement();
+                //readTime = Math.max(readTime, StatisticsLogic.getElapsedTimeNanos());
+                //log.info("Time to read node: {}", StatisticsLogic.getElapsedTimeMillis());
 
                 numOfVisitedNodes++;
 
+                StatisticsLogic.startTimeMeasurement();
                 HashMap<Integer, List<Cost>> costs = calculateQueryCosts(invertedFile, gnnkQuery.queries, n);
+                StatisticsLogic.stopTimeMeasurement();
+                //costTime = Math.max(costTime, StatisticsLogic.getElapsedTimeNanos());
+                //log.info("Time to calculate query costs: {}", StatisticsLogic.getElapsedTimeMillis());
 
                 // Individual query costs are calculated, now calculate aggregate query cost
                 for (int child = 0; child < n.children; child++) {
@@ -215,6 +230,9 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
             }
         }
 
+        //log.info("Time to read nodes: {} ns", readTime);
+        //log.info("Time to calculate query costs: {} ms", costTime / 1000000);
+
         Collections.sort(results);
         return results;
     }
@@ -224,7 +242,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
      * where objects are sorted according to the decreasing value of their costs.
      */
     @Override
-    public List<AggregateSKNNQuery.Result> sgnnk(InvertedFile invertedFile, AggregateSKNNQuery sgnnkQuery, int topk) {
+    public List<AggregateSKNNQuery.Result> sgnnk(IDocumentIndex invertedFile, AggregateSKNNQuery sgnnkQuery, int topk) {
         PriorityQueue<NNEntryExtended> queue = new PriorityQueue<>();
         NNEntryExtended root = new NNEntryExtended(new RtreeEntry(rootID, false), new Cost(0, 0, 0));
         queue.add(root);
@@ -304,7 +322,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
      * where objects are sorted according to the decreasing value of their costs.
      */
     @Override
-    public Map<Integer, List<AggregateSKNNQuery.Result>> sgnnkExtended(InvertedFile invertedFile, AggregateSKNNQuery sgnnkQuery, int topk) {
+    public Map<Integer, List<AggregateSKNNQuery.Result>> sgnnkExtended(IDocumentIndex invertedFile, AggregateSKNNQuery sgnnkQuery, int topk) {
         PriorityQueue<NNEntryExtended> queue = new PriorityQueue<>();
         NNEntryExtended root = new NNEntryExtended(new RtreeEntry(rootID, false), new Cost(0, 0, 0), null);
         queue.add(root);
@@ -417,7 +435,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
 
 
     @Override
-    public List<SKNNQuery.Result> booleanRangeQuery(InvertedFile invertedFile, SKNNQuery query, float radius) {
+    public List<SKNNQuery.Result> booleanRangeQuery(IDocumentIndex invertedFile, SKNNQuery query, float radius) {
         PriorityQueue<NNEntry> queue = new PriorityQueue<>(new NNEntryComparatorMinDistance());
         RtreeEntry rtreeEntry = new RtreeEntry(rootID, false);
         queue.add(new NNEntry(rtreeEntry, 0.0));
@@ -438,7 +456,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
                 Node node = readNode(rtreeEntry.getIdentifier());
 
                 numOfVisitedNodes++;
-                HashMap<Integer, Integer> filter = invertedFile.booleanFilter(node.identifier, (ArrayList<Integer>) query.query.keywords);
+                HashMap<Integer, Integer> filter = invertedFile.booleanFilter(node.identifier, (ArrayList<Integer>) query.keywords);
 
                 for (int child = 0; child < node.children; child++) {
                     Integer var = filter.get(node.identifiers[child]);
@@ -447,7 +465,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
                         continue;
                     } else {
                         int hit = var;
-                        if(hit < query.query.keywords.size())   //TODO Change to !=
+                        if(hit < query.keywords.size())   //TODO Change to !=
                             continue;
                     }
 
@@ -457,7 +475,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
                         rtreeEntry = new RtreeEntry(node.identifiers[child],false);
                     }
 
-                    queue.add(new NNEntry(rtreeEntry, node.mbr[child].getMinimumDistance(query.query.location)));
+                    queue.add(new NNEntry(rtreeEntry, node.mbr[child].getMinimumDistance(query.location)));
                 }
             }
         }
@@ -469,7 +487,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
 
 
     @Override
-    public List<SKNNQuery.Result> booleanKnnQuery(InvertedFile invertedFile, SKNNQuery query, int topk) {
+    public List<SKNNQuery.Result> booleanKnnQuery(IDocumentIndex invertedFile, SKNNQuery query, int topk) {
         //PriorityQueue<NNEntry> queue = new PriorityQueue(100, new NNEntryComparator());
         PriorityQueue<NNEntry> queue = new PriorityQueue<>(new NNEntryComparatorMinDistance());
 
@@ -492,7 +510,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
 //                    break;
             } else {
                 Node node = readNode(rtreeEntry.getIdentifier());
-                HashMap<Integer, Integer> filter = invertedFile.booleanFilter(node.identifier, (ArrayList<Integer>) query.query.keywords);
+                HashMap<Integer, Integer> filter = invertedFile.booleanFilter(node.identifier, (ArrayList<Integer>) query.keywords);
 
                 numOfVisitedNodes++;
 
@@ -502,7 +520,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
                         continue;
                     else {
                         int hit = var;
-                        if(hit < query.query.keywords.size()) //TODO Test between != and < (changed from <)
+                        if(hit < query.keywords.size()) //TODO Test between != and < (changed from <)
                             continue;
                     }
 
@@ -512,7 +530,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
                         rtreeEntry = new RtreeEntry(node.identifiers[child],false);
                     }
 
-                    queue.add(new NNEntry(rtreeEntry, node.mbr[child].getMinimumDistance(query.query.location)));
+                    queue.add(new NNEntry(rtreeEntry, node.mbr[child].getMinimumDistance(query.location)));
                 }
             }
         }
@@ -523,7 +541,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
 
 
     @Override
-    public List<SKNNQuery.Result> topkKnnQuery(InvertedFile invertedFile, SKNNQuery query, int topk) {
+    public List<SKNNQuery.Result> topkKnnQuery(IDocumentIndex invertedFile, SKNNQuery query, int topk) {
         PriorityQueue<NNEntry> queue = new PriorityQueue<>(new NNEntryComparatorMinDistance());
         RtreeEntry rtreeEntry = new RtreeEntry(rootID, false);
         queue.add(new NNEntry(rtreeEntry, 0.0));
@@ -540,12 +558,12 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
             numOfVisitedNodes++;
 
             if (rtreeEntry.isLeafEntry) {
-                if (count >= topk || first.cost > knearest) //TODO CHANGED AND FOR OR
+                if (count >= topk || first.minDistance > knearest) //TODO CHANGED AND FOR OR
                     break;
 
                 count++;
                 results.add(new SKNNQuery.Result(rtreeEntry.getIdentifier(), first.cost, first.minDistance));
-                knearest = first.cost;
+                knearest = first.minDistance;
             } else {
                 Node node = readNode(rtreeEntry.getIdentifier());
                 HashMap<Integer, Double> filter;
@@ -553,9 +571,9 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
                 invertedFile.load(node.identifier); //Important!!!
 
                 if (numOfClusters != 0)
-                    filter = invertedFile.rankingSumClusterEnhance(query.query.keywords, query.query.keywordWeights);
+                    filter = invertedFile.rankingSumClusterEnhance(query.keywords, query.keywordWeights);
                 else
-                    filter = invertedFile.rankingSum((ArrayList<Integer>) query.query.keywords);
+                    filter = invertedFile.rankingSum(query.keywords, query.keywordWeights);
 
                 for (int child = 0; child < node.children; child++) {
                     double irscore;
@@ -570,7 +588,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
                     } else {
                         rtreeEntry = new RtreeEntry(node.identifiers[child], false);
                     }
-                    double mind = combinedScore(node.mbr[child].getMinimumDistance(query.query.location), irscore);
+                    double mind = combinedScore(node.mbr[child].getMinimumDistance(query.location), irscore);
 
                     queue.add(new NNEntry(rtreeEntry, mind));
 
@@ -587,7 +605,7 @@ public class IRTree extends RTree implements ISpatioTextualIndex {
      * The first parameter of the result map is the index of the child node,
      * second parameter is the corresponding list of costs calculated for individual queries.
      */
-    private HashMap<Integer, List<Cost>> calculateQueryCosts(InvertedFile invertedFile, List<Query> queries, Node n) {
+    private HashMap<Integer, List<Cost>> calculateQueryCosts(IDocumentIndex invertedFile, List<Query> queries, Node n) {
 
         HashMap<Integer, List<Cost>> costs = new HashMap<>();
         HashMap<Integer, Double> similarities;
