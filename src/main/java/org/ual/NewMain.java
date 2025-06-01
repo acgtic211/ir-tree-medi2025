@@ -7,7 +7,7 @@ import org.ual.algorithm.aggregator.IAggregator;
 import org.ual.spatialindex.parameters.Dataset;
 import org.ual.spatialindex.parameters.ParametersFactory;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatialindex.rtree.RTree;
+import org.ual.spatialindex.rtreelegacy.RTree;
 import org.ual.utils.ResultQueryTotal;
 import org.ual.utils.main.IndexLogic;
 import org.ual.utils.main.QueryLogic;
@@ -18,17 +18,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.Objects;
 import java.util.Scanner;
 
 public class NewMain {
-    static int fanout = 50;
+    static int fanout = 25;
     static double fillFactor = 0.7;
     static int dimension = 2;
-    static double betaArea = 0.1;   // RtreeEnhanced betaArea 0.9
-    static int maxWord = 2; // RtreeEnhanced maxWord 10000
-    static int numClusters = 4; // CIRtree clusters
-    static int numMoves = 4; // KMean numMoves
+    static double betaArea = 0.5;   // RtreeEnhanced betaArea 0.9
+    static int maxWord = 4; // RtreeEnhanced maxWord 10000
+    static int numClusters = 8; // CIRtree clusters
+    static int numMoves = 300; // KMean numMoves 4
 
 //    static String keywordsFilePath = "src/main/resources/data/postal_doc.txt";
 //    static String locationsFilePath = "src/main/resources/data/postal_loc.txt";
@@ -56,6 +55,12 @@ public class NewMain {
         TreeMap
     }
     static DataStructureType selectedDataStructure;
+
+    enum TextualIndexType {
+        HashMap,
+        ArrayList
+    }
+    static TextualIndexType selectedTextualIndex;
 
     // Spatial Index Type
     enum SpatialIndexType {
@@ -175,19 +180,36 @@ public class NewMain {
             System.exit(-1);
         }
 
+        // Select Document Index Structure Type
+        chooseTextualIndexMenu();
+
+        if (selectedTextualIndex == TextualIndexType.HashMap) {
+            indexLogic.createHashMapTextualIndex(numClusters);
+        } else if (selectedTextualIndex == TextualIndexType.ArrayList) {
+            indexLogic.createArrayListTextualIndex();
+        } else {
+            logger.error("Textual Index type selected is invalid: {}; exiting...", selectedTextualIndex.toString());
+            System.exit(-1);
+        }
+
         // Select SpatialIndex Tree Type
         chooseSpatialTypeMenu();
 
         if(selectedSpatialIndex == SpatialIndexType.IR) {
             indexLogic.createIRtree(fanout, fillFactor, dimension);
+            //indexLogic.createIRtreeNEW(fanout, fillFactor, dimension);
         } else if(selectedSpatialIndex == SpatialIndexType.IR_Bulk) {
             indexLogic.createIRtreeWithBulkLoading(fanout, fillFactor, dimension, bulkLoadMethod);//fanout, fanout);//, 10000, 100);// TODO expose more parameters
+            //indexLogic.createIRtreeWithBulkLoadingNEW(fanout, fillFactor, dimension, org.ual.spatialindex.rtree.RTree.BulkLoadMethod.BLM_STR);
         } else if(selectedSpatialIndex == SpatialIndexType.DIR) {
             indexLogic.createDIRtree(fanout, fillFactor, dimension, maxWord, betaArea);
+            //indexLogic.createDIRtreeNEW(fanout, fillFactor, dimension, maxWord, betaArea);
         } else if(selectedSpatialIndex == SpatialIndexType.CIR) {
             indexLogic.createCIRtree(fanout, fillFactor, dimension, numClusters, numMoves);
+            //indexLogic.createCIRtreeNEW(fanout, fillFactor, dimension, numClusters, numMoves);
         } else if(selectedSpatialIndex == SpatialIndexType.CDIR) {
             indexLogic.createCDIRtree(fanout, fillFactor, dimension, maxWord, betaArea, numClusters, numMoves);
+            //indexLogic.createCDIRtreeNEW(fanout, fillFactor, dimension, maxWord, betaArea, numClusters, numMoves);
         } else {
             logger.error("Invalid Spatial-Index type selected: {}", selectedSpatialIndex.toString());
             System.exit(-1);
@@ -316,6 +338,8 @@ public class NewMain {
     }
 
 
+
+
     //******************************************************************//
     //                              MENUS                               //
     //******************************************************************//
@@ -396,6 +420,36 @@ public class NewMain {
         }
 
         logger.info("Document index type selected: {}", selectedDataStructure.toString());
+    }
+
+    private static void chooseTextualIndexMenu() {
+        System.out.println("\nChoose Inverted List data structure type:");
+        System.out.println("-------------------------\n");
+        System.out.println("\t1 - HashMap");
+        System.out.println("\t2 - ArrayList");
+        System.out.println("\t");
+        System.out.println("\t0 - Quit");
+        System.out.println("-------------------------\n");
+
+        // Start Simple Menu
+        Scanner input = new Scanner(System.in);
+
+        // Aggregator selection
+        int selection = input.nextInt();
+
+        switch (selection) {
+            case 1:
+                selectedTextualIndex = TextualIndexType.HashMap;
+                break;
+            case 2:
+                selectedTextualIndex = TextualIndexType.ArrayList;
+                break;
+            default:
+                logger.error("Wrong structure type selected. Exiting...");
+                System.exit(0);
+        }
+
+        logger.info("Textual index structure type selected: {}", selectedTextualIndex.toString());
     }
 
 
