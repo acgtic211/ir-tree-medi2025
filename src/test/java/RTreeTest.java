@@ -1,0 +1,383 @@
+//package org.ual.spatialindex.rtree;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.ual.spatialindex.rtree.RTree; // Class under test
+import org.ual.spatialindex.rtree.BulkLoader;
+import org.ual.spatialindex.rtreebase.BaseNode;
+import org.ual.spatialindex.rtreebase.BaseRTree;
+import org.ual.spatialindex.spatialindex.*;
+import org.ual.spatialindex.storagemanager.IStorageManager;
+import org.ual.spatialindex.storagemanager.NodeStorageManager;
+import org.ual.spatialindex.storagemanager.PropertySet;
+import org.ual.spatialindex.parameters.DatasetParameters; // For RTree constructor
+import org.ual.spatialindex.parameters.ParametersFactory; // For RTree constructor
+import org.ual.spatialindex.parameters.Dataset; // For RTree constructor
+
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+public class RTreeTest {
+
+    private PropertySet propertySet;
+    private IStorageManager storageManager;
+    private DatasetParameters dummyParameters; // RTree constructor requires DatasetParameters
+
+    // Helper visitor class to collect query results
+    static class TestVisitor implements IVisitor {
+        public final List<Integer> visitedDataIds = new ArrayList<>();
+        public int indexNodesVisited = 0;
+        public int leafNodesVisited = 0;
+
+        @Override
+        public void visitNode(INode n) {
+            if (n.isLeaf()) {
+                leafNodesVisited++;
+            } else {
+                indexNodesVisited++;
+            }
+        }
+
+        @Override
+        public void visitData(IData d) {
+            visitedDataIds.add(d.getIdentifier());
+        }
+
+        public void reset() {
+            visitedDataIds.clear();
+            indexNodesVisited = 0;
+            leafNodesVisited = 0;
+        }
+    }
+
+    @BeforeEach
+    void setUp() {
+        storageManager = new NodeStorageManager(); // In-memory storage for tests
+        propertySet = new PropertySet();
+        propertySet.setProperty("Dimension", 2);
+        propertySet.setProperty("IndexCapacity", 6); // Small capacity for easier testing of splits
+        propertySet.setProperty("LeafCapacity", 6);
+        propertySet.setProperty("FillFactor", 0.7f);
+        propertySet.setProperty("TreeVariant", SpatialIndex.RtreeVariantRstar); // R*-tree variant
+        propertySet.setProperty("NearMinimumOverlapFactor", 2); // For R*-tree
+
+        // RTree constructor needs DatasetParameters, even if not strictly used by all internal logic for these tests
+        // Using a dummy/minimal one. If your RTree implementation relies on specific values from it during
+        // the operations tested below (beyond what PropertySet provides), this might need adjustment.
+        dummyParameters = ParametersFactory.getParameters(Dataset.ORIGINAL_SET); // Or any other, just to satisfy constructor
+
+    }
+
+    @Test
+    void testRTreeInitialization() {
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+        assertNotNull(rtree, "RTree instance should not be null.");
+        assertTrue(rtree.isIndexValid(), "Newly initialized RTree should be valid.");
+        assertEquals(0, rtree.getStatistics().getNumberOfData(), "Newly initialized RTree should have 0 data entries.");
+        assertEquals(2, rtree.getDimension(), "Dimension should match PropertySet.");
+        assertEquals(SpatialIndex.RtreeVariantRstar, rtree.getTreeVariant(), "Tree variant should match PropertySet.");
+    }
+
+    @Test
+    void testInsertSingleData() {
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+        Region region = new Region(new double[]{1.0, 1.0}, new double[]{2.0, 2.0});
+        int id = 101;
+
+        rtree.insertData(null, region, id);
+
+        assertEquals(1, rtree.getStatistics().getNumberOfData(), "Data count should be 1 after insertion.");
+        assertTrue(rtree.isIndexValid(), "RTree should be valid after insertion.");
+
+        // Verify with a point query
+        TestVisitor visitor = new TestVisitor();
+        Point queryPoint = new Point(new double[]{1.5, 1.5});
+        rtree.pointLocationQuery(queryPoint, visitor);
+        assertTrue(visitor.visitedDataIds.contains(id), "Inserted data should be found by point query.");
+    }
+
+    @Test
+    void testInsertMultipleDataCausingSplits() {
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+        // Index/Leaf capacity is 4. Inserting 5 items should cause at least one split.
+        int numItemsToInsert = 7;
+        for (int i = 0; i < numItemsToInsert; i++) {
+            Region region = new Region(new double[]{i, i}, new double[]{i + 0.5, i + 0.5});
+            rtree.insertData(null, region, i);
+        }
+
+        assertEquals(numItemsToInsert, rtree.getStatistics().getNumberOfData(), "Data count should be 5.");
+        assertTrue(rtree.isIndexValid(), "RTree should be valid after multiple insertions.");
+        assertTrue(rtree.getStatistics().getNumberOfNodes() > 1, "Should have more than one node after splits.");
+
+        // Verify all items can be found
+        TestVisitor visitor = new TestVisitor();
+        Region queryRegion = new Region(new double[]{-1.0, -1.0}, new double[]{10.0, 10.0}); // Query encompassing all
+        rtree.intersectionQuery(queryRegion, visitor);
+        assertEquals(numItemsToInsert, visitor.visitedDataIds.size(), "All inserted items should be found.");
+        for (int i = 0; i < 5; i++) {
+            assertTrue(visitor.visitedDataIds.contains(i), "Item " + i + " should be found.");
+        }
+    }
+
+    @Test
+    void testPointLocationQuery() {
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+        Region r1 = new Region(new double[]{0,0}, new double[]{1,1});
+        Region r2 = new Region(new double[]{2,2}, new double[]{3,3});
+        rtree.insertData(null, r1, 1);
+        rtree.insertData(null, r2, 2);
+
+        TestVisitor visitor = new TestVisitor();
+
+        // Point inside r1
+        rtree.pointLocationQuery(new Point(new double[]{0.5, 0.5}), visitor);
+        assertEquals(1, visitor.visitedDataIds.size());
+        assertTrue(visitor.visitedDataIds.contains(1));
+        visitor.reset();
+
+        // Point inside r2
+        rtree.pointLocationQuery(new Point(new double[]{2.5, 2.5}), visitor);
+        assertEquals(1, visitor.visitedDataIds.size());
+        assertTrue(visitor.visitedDataIds.contains(2));
+        visitor.reset();
+
+        // Point outside both
+        rtree.pointLocationQuery(new Point(new double[]{5.0, 5.0}), visitor);
+        assertTrue(visitor.visitedDataIds.isEmpty());
+    }
+
+    @Test
+    void testIntersectionQuery() {
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+        Region r1 = new Region(new double[]{0,0}, new double[]{2,2}); // id 1
+        Region r2 = new Region(new double[]{1,1}, new double[]{3,3}); // id 2 (intersects r1)
+        Region r3 = new Region(new double[]{4,4}, new double[]{5,5}); // id 3 (disjoint)
+        rtree.insertData(null, r1, 1);
+        rtree.insertData(null, r2, 2);
+        rtree.insertData(null, r3, 3);
+
+        TestVisitor visitor = new TestVisitor();
+        Region queryRegion = new Region(new double[]{0.5, 0.5}, new double[]{1.5, 1.5}); // Intersects r1 and r2
+
+        rtree.intersectionQuery(queryRegion, visitor);
+        assertEquals(2, visitor.visitedDataIds.size(), "Should find 2 intersecting regions.");
+        assertTrue(visitor.visitedDataIds.containsAll(Arrays.asList(1, 2)), "Should find regions 1 and 2.");
+        visitor.reset();
+
+        Region queryRegionDisjoint = new Region(new double[]{10,10}, new double[]{11,11});
+        rtree.intersectionQuery(queryRegionDisjoint, visitor);
+        assertTrue(visitor.visitedDataIds.isEmpty(), "Should find no regions for a disjoint query.");
+    }
+
+    @Test
+    void testContainmentQuery() {
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+        Region r1 = new Region(new double[]{1,1}, new double[]{2,2}); // id 1 (contained)
+        Region r2 = new Region(new double[]{0,0}, new double[]{3,3}); // id 2 (contains queryRegion)
+        Region r3 = new Region(new double[]{5,5}, new double[]{6,6}); // id 3 (disjoint)
+        rtree.insertData(null, r1, 1);
+        rtree.insertData(null, r2, 2);
+        rtree.insertData(null, r3, 3);
+
+        TestVisitor visitor = new TestVisitor();
+        // Query region that should contain r1
+        Region queryRegion = new Region(new double[]{0.5, 0.5}, new double[]{2.5, 2.5});
+
+        rtree.containmentQuery(queryRegion, visitor);
+        assertEquals(1, visitor.visitedDataIds.size(), "Should find 1 contained region.");
+        assertTrue(visitor.visitedDataIds.contains(1), "Should find region 1.");
+    }
+
+    @Test
+    void testNearestNeighborQuery() {
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+
+        // Points as degenerate regions
+//        rtree.insertData(null, new Region(new double[]{1,1}, new double[]{1,1}), 1); // id 1
+//        rtree.insertData(null, new Region(new double[]{1,2}, new double[]{1,2}), 2); // id 2
+//        rtree.insertData(null, new Region(new double[]{5,5}, new double[]{5,5}), 3); // id 3
+//        rtree.insertData(null, new Region(new double[]{1.1,1.1}, new double[]{1.1,1.1}), 4); // id 4, very close to 1
+//
+//        TestVisitor visitor = new TestVisitor();
+//        Point queryPoint = new Point(new double[]{0.9, 0.9});
+
+        // New data points and query point, clustered closely together
+        Point queryPoint = new Point(new double[]{0.0, 0.0});
+
+        // Points as degenerate regions
+        rtree.insertData(null, new Region(new double[]{1.0, 1.0}, new double[]{1.0, 1.0}), 1);     // id 1, dist = sqrt(2)  ~1.41
+        rtree.insertData(null, new Region(new double[]{10.0, 10.0}, new double[]{10.0, 10.0}), 2); // id 2, dist = sqrt(200) ~14.14
+        rtree.insertData(null, new Region(new double[]{20.0, 20.0}, new double[]{20.0, 20.0}), 3); // id 3, dist = sqrt(800) ~28.28
+        rtree.insertData(null, new Region(new double[]{30.0, 30.0}, new double[]{30.0, 30.0}), 4); // id 4, dist = sqrt(1800) ~42.42
+
+
+        // Expected distances from queryPoint (1.0, 1.0):
+        // id 1 (1.1, 1.1): dist = sqrt(0.1^2 + 0.1^2) = sqrt(0.02)
+        // id 3 (0.9, 0.9): dist = sqrt((-0.1)^2 + (-0.1)^2) = sqrt(0.02)
+        // id 2 (1.2, 1.2): dist = sqrt(0.2^2 + 0.2^2) = sqrt(0.08)
+        // id 4 (0.8, 0.8): dist = sqrt((-0.2)^2 + (-0.2)^2) = sqrt(0.08)
+        // Closest: {1, 3}, Next closest: {2, 4}
+
+        TestVisitor visitor = new TestVisitor();
+
+        // k=1
+        rtree.nearestNeighborQuery(1, queryPoint, visitor);
+        // This assertion (line 231) is failing because actual size is 4.
+        assertEquals(1, visitor.visitedDataIds.size(), "k=1 should return 1 item. Actual: " + visitor.visitedDataIds.size());
+        // If the size were 1, this would be the correct check:
+        assertTrue(visitor.visitedDataIds.contains(1), "Nearest neighbor for k=1 should be item 1.");
+        System.out.println("Visited IDs: " + visitor.visitedDataIds);
+        visitor.reset();
+
+        // k=2
+        rtree.nearestNeighborQuery(2, queryPoint, visitor);
+        // This assertion will also likely fail if k=1 returns 4 items.
+        assertEquals(2, visitor.visitedDataIds.size(), "k=2 should return 2 items. Actual: " + visitor.visitedDataIds.size());
+        // If the size were 2, this would be the correct check:
+        System.out.println("Visited IDs: " + visitor.visitedDataIds);
+        assertTrue(visitor.visitedDataIds.containsAll(Arrays.asList(1, 2)), "Two nearest neighbors for k=2 should be items 1 and 2.");
+        visitor.reset();
+
+        // k=all (k=4)
+        rtree.nearestNeighborQuery(4, queryPoint, visitor);
+        assertEquals(4, visitor.visitedDataIds.size(), "k=4 should return all 4 items. Actual: " + visitor.visitedDataIds.size());
+        assertTrue(visitor.visitedDataIds.containsAll(Arrays.asList(1, 2, 3, 4)), "For k=4, should return all items 1, 2, 3, 4.");
+
+        // k=1
+//        rtree.nearestNeighborQuery(1, queryPoint, visitor);
+//        assertEquals(1, visitor.visitedDataIds.size());
+//        assertTrue(visitor.visitedDataIds.contains(1), "Nearest neighbor should be 1.");
+//        visitor.reset();
+
+        // k=2
+//        rtree.nearestNeighborQuery(2, queryPoint, visitor);
+//        assertEquals(2, visitor.visitedDataIds.size());
+//        // Order isn't guaranteed, but 1 and 4 should be the closest
+//        assertTrue(visitor.visitedDataIds.containsAll(Arrays.asList(1, 4)), "Two nearest should be 1 and 4.");
+//        visitor.reset();
+
+        // k=all
+//        rtree.nearestNeighborQuery(4, queryPoint, visitor);
+//        assertEquals(4, visitor.visitedDataIds.size());
+//         assertTrue(visitor.visitedDataIds.containsAll(Arrays.asList(1,2,3,4)), "Should return all items if k is large enough.");
+
+    }
+
+    @Test
+    void testBulkLoadSTR() {
+        // RTree instance
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+
+        // Data to be loaded
+        Region r1 = new Region(new double[]{0,0}, new double[]{1,1});
+        Region r2 = new Region(new double[]{2,2}, new double[]{3,3});
+        Region r3 = new Region(new double[]{0.5,0.5}, new double[]{1.5,1.5});
+        Region r4 = new Region(new double[]{4,0}, new double[]{5,1});
+        Region r5 = new Region(new double[]{0,4}, new double[]{1,5});
+        int id1 = 1, id2 = 2, id3 = 3, id4 = 4, id5 = 5;
+        int numberOfEntries = 5;
+
+        // Store pseudo nodes for bulk loading
+        // The NodeData argument (first parameter) can be null if not specifically used.
+        rtree.storePseudoNodes(null, r1, id1);
+        rtree.storePseudoNodes(null, r2, id2);
+        rtree.storePseudoNodes(null, r3, id3);
+        rtree.storePseudoNodes(null, r4, id4);
+        rtree.storePseudoNodes(null, r5, id5);
+
+        // Perform bulk load
+        rtree.bulkLoadRTree(RTree.BulkLoadMethod.BLM_STR);
+
+        assertTrue(rtree.isIndexValid(), "RTree should be valid after bulk loading.");
+        assertEquals(numberOfEntries, rtree.getStatistics().getNumberOfData(), "Data count should match entries after bulk load.");
+        assertTrue(rtree.getStatistics().getTreeHeight() >= 0, "Tree height should be non-negative.");
+
+        // Verify with a query
+        TestVisitor visitor = new TestVisitor();
+        Region queryRegion = new Region(new double[]{0,0}, new double[]{1,1}); // Should intersect r1 (id1) and r3 (id3)
+        rtree.intersectionQuery(queryRegion, visitor);
+        Collections.sort(visitor.visitedDataIds);
+
+        List<Integer> expectedIds = Arrays.asList(id1, id3);
+        Collections.sort(expectedIds);
+
+        assertEquals(expectedIds.size(), visitor.visitedDataIds.size(), "Intersection query should find " + expectedIds.size() + " items.");
+        assertTrue(visitor.visitedDataIds.containsAll(expectedIds), "Intersection query should find items with IDs 1 and 3.");
+    }
+
+    @Test
+    void testGetRoot() {
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+        //assertNull(rtree.getRoot(), "Root should be null for an empty tree if getRoot can return null, or check identifier.");
+        // Or, if getRoot always returns a node and uses a special root ID for empty:
+        assertEquals(rtree.getRootIdentifier(), rtree.getRoot().getIdentifier());
+
+
+        Region region = new Region(new double[]{1.0, 1.0}, new double[]{2.0, 2.0});
+        rtree.insertData(null, region, 101);
+
+        INode root = rtree.getRoot();
+        assertNotNull(root, "Root should not be null after insertion.");
+        assertTrue(root.isLeaf(), "Root should be a leaf for a single item tree with small capacity.");
+        assertEquals(1, root.getChildrenCount()); // Contains the single data entry
+    }
+
+    @Test
+    void testDeleteExistingData() {
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+        Region r1 = new Region(new double[]{0,0}, new double[]{1,1});
+        Region r2 = new Region(new double[]{2,2}, new double[]{3,3});
+        Region r3 = new Region(new double[]{4,4}, new double[]{5,5});
+        rtree.insertData(null, r1, 1);
+        rtree.insertData(null, r2, 2);
+        rtree.insertData(null, r3, 3);
+
+        assertEquals(3, rtree.getStatistics().getNumberOfData(), "Initial data count should be 3.");
+
+        // Delete item 2
+        boolean deleted = rtree.deleteData(r2, 2);
+        assertTrue(deleted, "deleteData should return true for an existing item.");
+        assertEquals(2, rtree.getStatistics().getNumberOfData(), "Data count should be 2 after deletion.");
+        assertTrue(rtree.isIndexValid(), "RTree should be valid after deletion.");
+
+        TestVisitor visitor = new TestVisitor();
+        // Query for the deleted item
+        rtree.pointLocationQuery(new Point(new double[]{2.5, 2.5}), visitor);
+        assertFalse(visitor.visitedDataIds.contains(2), "Deleted item 2 should not be found.");
+        assertTrue(visitor.visitedDataIds.isEmpty(), "Query for deleted item's location should yield no results.");
+        visitor.reset();
+
+        // Query for remaining items
+        rtree.pointLocationQuery(new Point(new double[]{0.5, 0.5}), visitor);
+        assertTrue(visitor.visitedDataIds.contains(1), "Item 1 should still exist.");
+        visitor.reset();
+
+        rtree.pointLocationQuery(new Point(new double[]{4.5, 4.5}), visitor);
+        assertTrue(visitor.visitedDataIds.contains(3), "Item 3 should still exist.");
+        visitor.reset();
+
+        // Verify all remaining items with a broad intersection query
+        Region encompassingQuery = new Region(new double[]{-1,-1}, new double[]{6,6});
+        rtree.intersectionQuery(encompassingQuery, visitor);
+        assertEquals(2, visitor.visitedDataIds.size(), "Should find 2 items after deletion.");
+        assertTrue(visitor.visitedDataIds.containsAll(Arrays.asList(1, 3)), "Remaining items should be 1 and 3.");
+    }
+
+
+
+    // Add more tests for edge cases, different R-tree variants (Linear, Quadratic if supported by your RTree constructor),
+    // different dimensionalities, empty tree queries, etc.
+    // Testing BaseRTree:
+    // The org.ual.spatialindex.rtree.RTree class extends or utilizes a base R-tree class (e.g., BaseRTree).
+    // Most of the functionality of such a base class (like node management, dimension handling,
+    // capacity properties) is exercised through the public API of the concrete RTree implementation.
+    // Therefore, these tests for RTree also serve as indirect tests for BaseRTree.
+    // If BaseRTree has specific public, non-abstract methods not covered here,
+    // they might warrant separate tests or tests via a more direct (if possible) instantiation.
+}
