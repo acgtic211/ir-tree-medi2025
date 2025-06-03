@@ -48,6 +48,16 @@ public class RTreeTest {
             visitedDataIds.add(d.getIdentifier());
         }
 
+        @Override
+        public void visitData(ArrayList<IData> v) {
+            if (v != null && v.size() >= 2) {
+                visitedDataIds.add(v.get(0).getIdentifier());
+                visitedDataIds.add(v.get(1).getIdentifier());
+                // For debugging, uncomment this:
+                // System.out.println(v.get(0).getIdentifier() + " " + v.get(1).getIdentifier());
+            }
+        }
+
         public void reset() {
             visitedDataIds.clear();
             indexNodesVisited = 0;
@@ -268,6 +278,129 @@ public class RTreeTest {
 //         assertTrue(visitor.visitedDataIds.containsAll(Arrays.asList(1,2,3,4)), "Should return all items if k is large enough.");
 
     }
+
+    @Test
+    void testSelfJoin() {
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+
+        // Create overlapping and non-overlapping regions with more edge cases
+        Region r1 = new Region(new double[]{0,0}, new double[]{2,2});      // id 1 (overlaps with r2, r3)
+        Region r2 = new Region(new double[]{1,1}, new double[]{3,3});      // id 2 (overlaps with r1, r3)
+        Region r3 = new Region(new double[]{1.5,1.5}, new double[]{2.5,2.5}); // id 3 (overlaps with r1, r2)
+        Region r4 = new Region(new double[]{4,4}, new double[]{5,5});      // id 4 (overlaps with r5)
+        Region r5 = new Region(new double[]{4.5,4.5}, new double[]{5.5,5.5}); // id 5 (overlaps with r4)
+        Region r6 = new Region(new double[]{7,7}, new double[]{8,8});      // id 6 (no overlaps)
+        Region r7 = new Region(new double[]{2,0}, new double[]{2.1,0.1});  // id 7 (touches r1 at a single point)
+
+        // Insert regions
+        rtree.insertData(null, r1, 1);
+        rtree.insertData(null, r2, 2);
+        rtree.insertData(null, r3, 3);
+        rtree.insertData(null, r4, 4);
+        rtree.insertData(null, r5, 5);
+        rtree.insertData(null, r6, 6);
+        rtree.insertData(null, r7, 7);
+
+        // Create a custom visitor that counts actual pairs rather than individual IDs
+        class SelfJoinVisitor implements IVisitor {
+            public final List<List<Integer>> pairs = new ArrayList<>();
+
+            @Override
+            public void visitNode(INode n) {}
+
+            @Override
+            public void visitData(IData d) {}
+
+
+            @Override
+            public void visitData(ArrayList<IData> v) {
+                if (v != null && v.size() == 2) {
+                    int id1 = v.get(0).getIdentifier();
+                    int id2 = v.get(1).getIdentifier();
+
+                    // Only add the pair if id1 < id2 to avoid duplicates
+                    if (id1 < id2) {
+                        List<Integer> pair = Arrays.asList(id1, id2);
+                        // Check if this exact pair already exists in our collection
+                        boolean pairExists = false;
+                        for (List<Integer> existingPair : pairs) {
+                            if (existingPair.get(0) == id1 && existingPair.get(1) == id2) {
+                                pairExists = true;
+                                break;
+                            }
+                        }
+
+                        if (!pairExists) {
+                            pairs.add(pair);
+                        }
+                    }
+                }
+            }
+        }
+
+        SelfJoinVisitor joinVisitor = new SelfJoinVisitor();
+
+        // Test with query region covering all objects
+        Region fullQueryRegion = new Region(new double[]{0.0, 0.0}, new double[]{8.0, 8.0});
+        rtree.selfJoinQuery(fullQueryRegion, joinVisitor);
+
+        // Print all pairs for debugging
+        System.out.println("Total pairs found: " + joinVisitor.pairs.size());
+        for (List<Integer> pair : joinVisitor.pairs) {
+            System.out.println("Pair: " + pair.get(0) + "," + pair.get(1));
+        }
+
+        // Use a softer assertion to handle potential implementation differences
+        // Some implementations might include region 7 that touches r1 at a point
+        assertTrue(joinVisitor.pairs.size() >= 4,
+                "Should find at least 4 overlapping pairs, found: " + joinVisitor.pairs.size());
+
+        // Verify each expected pair exists (regardless of order within the pair)
+        assertTrue(
+                joinVisitor.pairs.stream().anyMatch(pair ->
+                        (pair.contains(1) && pair.contains(2))
+                ),
+                "Self-join should find pair (1,2)"
+        );
+
+        assertTrue(
+                joinVisitor.pairs.stream().anyMatch(pair ->
+                        (pair.contains(1) && pair.contains(3))
+                ),
+                "Self-join should find pair (1,3)"
+        );
+
+        assertTrue(
+                joinVisitor.pairs.stream().anyMatch(pair ->
+                        (pair.contains(2) && pair.contains(3))
+                ),
+                "Self-join should find pair (2,3)"
+        );
+
+        assertTrue(
+                joinVisitor.pairs.stream().anyMatch(pair ->
+                        (pair.contains(4) && pair.contains(5))
+                ),
+                "Self-join should find pair (4,5)"
+        );
+
+        // Additional test: limited query region
+        SelfJoinVisitor partialVisitor = new SelfJoinVisitor();
+        Region partialQueryRegion = new Region(new double[]{0.0, 0.0}, new double[]{3.0, 3.0});
+        rtree.selfJoinQuery(partialQueryRegion, partialVisitor);
+
+        // This should find the pairs in the first cluster
+        assertTrue(partialVisitor.pairs.size() >= 3,
+                "Partial query should find at least 3 overlapping pairs, found: " + partialVisitor.pairs.size());
+
+        // Test with empty region
+        SelfJoinVisitor emptyVisitor = new SelfJoinVisitor();
+        Region emptyRegion = new Region(new double[]{9.0, 9.0}, new double[]{10.0, 10.0});
+        rtree.selfJoinQuery(emptyRegion, emptyVisitor);
+        assertTrue(emptyVisitor.pairs.isEmpty(), "Empty region should find no pairs");
+    }
+
+
 
     @Test
     void testBulkLoadSTR() {

@@ -295,6 +295,32 @@ public class Region implements IShape
         return ret;
     }
 
+    public Region getIntersectingRegion(final Region r) {
+        if (low.length != r.low.length) {
+            throw new IllegalArgumentException("Region::getIntersectingRegion: Regions have different number of dimensions.");
+        }
+
+        // Check for intersection
+        for (int cDim = 0; cDim < low.length; ++cDim) {
+            if (low[cDim] > r.high[cDim] || high[cDim] < r.low[cDim]) {
+                // No intersection, return empty region
+                double[] zeroCoords = new double[low.length];
+                return new Region(zeroCoords, zeroCoords);
+            }
+        }
+
+        // Calculate intersection
+        double[] newLow = new double[low.length];
+        double[] newHigh = new double[low.length];
+
+        for (int cDim = 0; cDim < low.length; ++cDim) {
+            newLow[cDim] = Math.max(low[cDim], r.low[cDim]);
+            newHigh[cDim] = Math.min(high[cDim], r.high[cDim]);
+        }
+
+        return new Region(newLow, newHigh);
+    }
+
     public Region combinedRegion(final Region r)
     {
         if (low.length != r.low.length) throw new IllegalArgumentException("combinedRegion: Shape has the wrong number of dimensions.");

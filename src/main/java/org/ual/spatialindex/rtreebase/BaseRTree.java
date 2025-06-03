@@ -1164,6 +1164,111 @@ public abstract class BaseRTree implements ISpatialIndex {
 
 
     /**
+       * Performs a self-join query on the R-tree to find pairs of objects that intersect
+       * within a given query region. For objects A and B in the tree, the pairs (A,B) are
+       * reported if:
+       *
+       * 1. A and B intersect each other
+       * 2. Both A and B intersect the query region
+       * 3. A.id < B.id (to avoid reporting both (A,B) and (B,A))
+       *
+       * The computational complexity is O(n * log n) in the average case, where n is the
+       * number of objects in the query region. In the worst case (high overlap), it can
+       * degrade to O(n²).
+       *
+       * @param query   The query region that constrains the search space.
+       *               Must have the same number of dimensions as the R-tree.
+       * @param visitor A visitor implementation that processes matching object pairs.
+       *               Its visitNode() is called for each node traversal,
+       *               and visitData() is called with each matching pair (A,B).
+       * @throws IllegalArgumentException if query's dimension does not match the R-tree's dimension
+       * @see ISpatialIndex#intersectionQuery
+       */
+    public void selfJoinQuery(final IShape query, IVisitor visitor) {
+        if (query.getDimension() != dimension) {
+            throw new IllegalArgumentException("selfJoinQuery: Shape has the wrong number of dimensions.");
+        }
+
+        Region mbr = query.getMBR();
+        selfJoinQuery(rootID, rootID, mbr, visitor);
+    }
+
+
+    /**
+       * Internal recursive method to perform a self-join query on the R-tree, finding all pairs
+       * of objects (A,B) that satisfy:
+       * - A intersects B
+       * - Both A and B intersect the query region
+       * - A.id < B.id (to avoid duplicate pairs)
+       *
+       * <p>The algorithm uses a depth-first traversal strategy with pruning based on MBR relationships.
+       * Time complexity: O(n * log n) average case, O(n²) worst case where n is the number of objects
+       * in the query region.
+       *
+       * @param id1         Identifier of the first R-tree node being compared
+       * @param id2         Identifier of the second R-tree node being compared
+       * @param queryRegion The spatial region that constrains the search space
+       * @param visitor     Visitor that processes each matching pair through its visitData() method
+       */
+    private void selfJoinQuery(int id1, int id2, final Region queryRegion, IVisitor visitor) {
+        BaseNode node1 = readNode(id1);
+        BaseNode node2 = readNode(id2);
+        visitor.visitNode(node1);
+        visitor.visitNode(node2);
+
+        for (int childIndex1 = 0; childIndex1 < node1.getChildrenCount(); ++childIndex1) {
+            // Early filtering using the query region
+            if (!queryRegion.intersects(node1.mbr[childIndex1])) {
+                continue;
+            }
+
+            for (int childIndex2 = 0; childIndex2 < node2.getChildrenCount(); ++childIndex2) {
+                // Skip if second child doesn't intersect with query region or first child
+                if (!queryRegion.intersects(node2.mbr[childIndex2]) ||
+                    !node1.mbr[childIndex1].intersects(node2.mbr[childIndex2])) {
+                    continue;
+                }
+
+                if (node1.getLevel() == 0) { // Leaf nodes - report data pairs
+                    // Verify both nodes are at the same level
+                    assert node2.getLevel() == 0 : "Both nodes should be leaves in self-join.";
+
+                    int dataId1 = node1.getChildIdentifier(childIndex1);
+                    int dataId2 = node2.getChildIdentifier(childIndex2);
+
+                    // Process pairs only once (avoid duplicates and self-pairs)
+                    if (dataId1 < dataId2) {
+                        ArrayList<IData> pair = new ArrayList<>(2);
+                        pair.add(new Data(node1.nodeData, node1.mbr[childIndex1], dataId1));
+                        pair.add(new Data(node2.nodeData, node2.mbr[childIndex2], dataId2));
+                        visitor.visitData(pair);
+                        stats.queryResults++; // Update query statistics
+                    }
+                } else { // Internal nodes - recursive descent
+                    // Verify both nodes are at the same level
+                    assert node1.getLevel() == node2.getLevel() : "Nodes in self-join should be at the same level.";
+
+                    // Calculate intersection of query region with the two node MBRs
+                    Region mbr1 = node1.mbr[childIndex1];
+                    Region mbr2 = node2.mbr[childIndex2];
+                    Region intersection = mbr1.getIntersectingRegion(mbr2);
+                    Region refinedQueryRegion = queryRegion.getIntersectingRegion(intersection);
+
+                    // Only recurse if there's a meaningful intersection
+                    if (refinedQueryRegion.getArea() > 0.0) {
+                        selfJoinQuery(
+                            node1.getChildIdentifier(childIndex1),
+                            node2.getChildIdentifier(childIndex2),
+                            refinedQueryRegion,
+                            visitor
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /**
       * Executes a custom query strategy on the R-tree, enabling flexible tree traversal patterns.
       * This method allows implementation of specialized search algorithms by letting the query
       * strategy determine the traversal order of nodes.
