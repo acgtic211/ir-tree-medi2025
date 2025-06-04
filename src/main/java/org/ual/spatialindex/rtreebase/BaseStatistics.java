@@ -215,10 +215,12 @@ public abstract class BaseStatistics implements IStatistics, Cloneable {
     //==================================== Setter Methods ================================
     //====================================================================================
 
+    @Override
     public void setDataCount(int totalEntries) {
         data = totalEntries;
     }
 
+    @Override
     public void setTreeHeight(int height) {
         treeHeight = height;
     }
@@ -227,6 +229,7 @@ public abstract class BaseStatistics implements IStatistics, Cloneable {
     //============================ Level Management Methods ==============================
     //====================================================================================
 
+    @Override
     public void addNodeInLevel(int node) {
         nodesInLevel.add(node);
     }
