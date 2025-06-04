@@ -4,7 +4,13 @@ import org.ual.spatialindex.spatialindex.IStatistics;
 
 import java.util.ArrayList;
 
+/**
+ * BaseStatistics is an abstract class that implements the IStatistics interface.
+ * It provides a foundation for statistical tracking in R-Tree operations, including
+ * reads, writes, splits, hits, misses, and tree structure information.
+ */
 public abstract class BaseStatistics implements IStatistics, Cloneable {
+    // Statistical counters for tree operations
     protected long reads;
     protected long writes;
     protected long splits;
@@ -14,13 +20,23 @@ public abstract class BaseStatistics implements IStatistics, Cloneable {
     protected long adjustments;
     protected long queryResults;
     protected long data;
+
+    // Tree structure information
     protected int treeHeight;
     protected ArrayList<Integer> nodesInLevel = new ArrayList<>();
 
+    /**
+     * Creates a new statistics object with all counters set to zero.
+     */
     public BaseStatistics() {
         reset();
     }
 
+    /**
+     * Copy constructor.
+     *
+     * @param s The statistics object to copy from
+     */
     public BaseStatistics(BaseStatistics s) {
         this.reads = s.reads;
         this.writes = s.writes;
@@ -35,6 +51,9 @@ public abstract class BaseStatistics implements IStatistics, Cloneable {
         this.nodesInLevel = new ArrayList<>(s.nodesInLevel);
     }
 
+    /**
+     * Resets all counters to zero.
+     */
     public void reset() {
         reads = 0L;
         writes = 0L;
@@ -73,6 +92,11 @@ public abstract class BaseStatistics implements IStatistics, Cloneable {
 
     @Override
     public abstract BaseStatistics clone();
+
+
+    //====================================================================================
+    //=================================== Getter Methods =================================
+    //====================================================================================
 
 
     @Override
@@ -129,6 +153,20 @@ public abstract class BaseStatistics implements IStatistics, Cloneable {
         return nodesInLevel;
     }
 
+    @Override
+    public int getLeafNodeCount() {
+        return nodesInLevel.get(treeHeight - 1);
+    }
+
+    public int getNumberOfNodesInLevel(int level) throws IndexOutOfBoundsException {
+        return nodesInLevel.get(level);
+    }
+
+
+    //====================================================================================
+    //=========================== Increment/Decrement Methods ============================
+    //====================================================================================
+
     public void incrementReads() {
         reads++;
     }
@@ -173,9 +211,21 @@ public abstract class BaseStatistics implements IStatistics, Cloneable {
         treeHeight++;
     }
 
+    //====================================================================================
+    //==================================== Setter Methods ================================
+    //====================================================================================
+
+    public void setDataCount(int totalEntries) {
+        data = totalEntries;
+    }
+
     public void setTreeHeight(int height) {
         treeHeight = height;
     }
+
+    //====================================================================================
+    //============================ Level Management Methods ==============================
+    //====================================================================================
 
     public void addNodeInLevel(int node) {
         nodesInLevel.add(node);
@@ -188,16 +238,5 @@ public abstract class BaseStatistics implements IStatistics, Cloneable {
             }
         }
         nodesInLevel.set(level, nodesInLevel.get(level) + count);
-    }
-
-
-    public int getNumberOfNodesInLevel(int l) throws IndexOutOfBoundsException
-    {
-        return nodesInLevel.get(l);
-    }
-
-    @Override
-    public int getLeafNodeCount() {
-        return nodesInLevel.get(treeHeight - 1);
     }
 }

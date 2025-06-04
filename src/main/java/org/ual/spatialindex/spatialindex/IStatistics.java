@@ -14,4 +14,10 @@ public interface IStatistics {
     int getTreeHeight();
 
     int getLeafNodeCount();
+
+    void setDataCount(int totalEntries);
+
+    void addNodeInLevel(int i);
+
+    void setTreeHeight(int level);
 }

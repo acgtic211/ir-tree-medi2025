@@ -41,14 +41,14 @@ public class BulkLoader {
         logger.info("STR insert and sort records: {}  ms", StatisticsLogic.getElapsedTimeMillis());
 
         // Update the statistics.
-        rTree.setDataCount(firstSorter.getTotalEntries());
+        rTree.getStatistics().setDataCount(firstSorter.getTotalEntries());
 
         // Create the rest of the levels (leafs).
         int level = 0;
 
         // The first level is a leaf level.
         while (true) {
-            rTree.addNodeCountForLevel(0);
+            rTree.getStatistics().addNodeInLevel(0);
 
             // Create a new sorter for the next level.
             ExternalSorter secondSorter = new ExternalSorter();
@@ -68,7 +68,7 @@ public class BulkLoader {
         }
 
         // Update the statistics with the tree height.
-        rTree.setTreeHeight(level);
+        rTree.getStatistics().setTreeHeight(level);
     }
 
 
