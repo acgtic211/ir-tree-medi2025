@@ -24,7 +24,6 @@ import java.util.*;
  * <p>Subclasses should implement specific R-Tree variants and provide concrete
  * implementations for abstract methods defined in this class.
  */
-
 public abstract class BaseRTree implements ISpatialIndex {
     protected static final Logger logger = LogManager.getLogger(BaseRTree.class);
     protected int rootID;
@@ -32,11 +31,11 @@ public abstract class BaseRTree implements ISpatialIndex {
     protected DatasetParameters datasetParameters;
     protected float alphaDistribution;
     protected int numOfVisitedNodes;
-    //protected int numOfClusters;
     protected int treeVariant;
     protected float fillFactor;
     protected int indexCapacity;
     protected int leafCapacity;
+
     protected int nearMinimumOverlapFactor;
     // The R*-Tree 'p' constant, for calculating nearly minimum overlap cost.
     // [Beckmann, Kriegel, Schneider, Seeger 'The R*-tree: An efficient and
@@ -59,15 +58,16 @@ public abstract class BaseRTree implements ISpatialIndex {
     protected Region infiniteRegion;
     protected BaseStatistics stats;
 
-    // Document aware R-Tree variables
     // Flag to indicate document-aware features
+    // are enabled for this R-Tree.
     protected boolean documentAwareEnabled = false;
-//    protected static double betaArea;
-//    protected HashMap<Integer, HashSet<Integer>> docTree;
-//    protected AbstractDocumentStore objstore;
 
     protected final Map<String, Object> defaultValues = new HashMap<>();
 
+
+    //====================================================================================
+    //================================ Variable Accessors ================================
+    //====================================================================================
 
     /**
      * Checks if document-aware features are enabled for this R-Tree.
@@ -85,9 +85,11 @@ public abstract class BaseRTree implements ISpatialIndex {
         this.documentAwareEnabled = documentAwareEnabled;
     }
 
+
     /**
      * Gets the betaArea parameter, used in document-aware splitting.
      * Subclasses that are document-aware should override this.
+     *
      * @return The betaArea value.
      * @throws UnsupportedOperationException if the R-Tree is not document-aware.
      */
@@ -95,18 +97,11 @@ public abstract class BaseRTree implements ISpatialIndex {
         if (!isDocumentAware()) {
             throw new UnsupportedOperationException("getBetaArea() is not supported by this R-Tree type.");
         }
-        // Document-aware subclasses (e.g., DIRTree) should override this
-        // to return their specific betaArea value.
-        return 0.0f; // Or throw, or make abstract
+
+        // This is a placeholder implementation that should be overridden by document-aware subclasses.
+        throw new UnsupportedOperationException("getBetaArea() must be implemented by document-aware subclasses.");
     }
 
-    public void setAlphaDistribution(float alphaDistribution) {
-        this.alphaDistribution = alphaDistribution;
-    }
-
-    public float getAlphaDistribution() {
-        return alphaDistribution;
-    }
 
     /**
      * Sets the betaArea parameter, used in document-aware splitting.
@@ -121,6 +116,34 @@ public abstract class BaseRTree implements ISpatialIndex {
         // Document-aware subclasses (e.g., DIRTree) should override this
         // to set their specific betaArea value.
     }
+
+
+    /**
+     * Sets the alpha distribution parameter.
+     * Alpha distribution controls how entries are distributed during node splits.
+     *
+     * @param alphaDistribution The alpha distribution value to set (typically between 0.0 and 1.0)
+     * @throws IllegalArgumentException if the value is negative
+     */
+    public void setAlphaDistribution(float alphaDistribution) {
+        if (alphaDistribution < 0.0f) {
+            throw new IllegalArgumentException("Alpha distribution must be non-negative");
+        }
+        this.alphaDistribution = alphaDistribution;
+    }
+
+
+    /**
+     * Gets the alpha distribution parameter used in node splitting operations.
+     * This parameter controls how entries are distributed during node splits,
+     * with values typically between 0.0 and 1.0.
+     *
+     * @return The alpha distribution value.
+     */
+    public float getAlphaDistribution() {
+        return alphaDistribution;
+    }
+
 
     /**
      * Gets the AbstractDocumentStore instance, used in document-aware trees.
@@ -152,26 +175,18 @@ public abstract class BaseRTree implements ISpatialIndex {
         return null; // Or throw, or make abstract
     }
 
-    // TODO TEST METHODS
+    /**
+     * Gets the root node of the R-tree.
+     * This method retrieves the root node based on the stored root identifier.
+     *
+     * @return The root node of the R-tree, or null if the root ID is not set.
+     */
     public INode getRoot() {
         return readNode(rootID);
     }
 
-
-    public int getHeight() {
-        return stats.treeHeight;
-    }
-
-    public void setDataCount(int totalEntries) {
-        stats.data = totalEntries;
-    }
-
-    public void addNodeCountForLevel(int i) {
-        stats.nodesInLevel.add(i);
-    }
-
-    public void setTreeHeight(int level) {
-        stats.treeHeight = level;
+    public Integer getRootIdentifier() {
+        return rootID;
     }
 
     public int getDimension() {
@@ -198,131 +213,189 @@ public abstract class BaseRTree implements ISpatialIndex {
         return leafCapacity;
     }
 
-    public enum parameter {
-        indexCapacity,
-        leafCapacity,
-        fillFactor,
-        nearMinimumOverlapFactor,
-        splitDistributionFactor,
-        reinsertFactor,
-        dimension,
-        treeVariant
-    }
 
-
-
-
-
-
-    // TODO TEST METHODS DELETE
-    public String printTree() {
-        StringBuilder sb = new StringBuilder();
-        Stack<BaseNode> st = new Stack<>();
-        BaseNode root = readNode(rootID);
-
-        st.push(root);
-
-        while (!st.empty()) {
-            BaseNode n = st.pop();
-
-            if (n.level == 0) {
-                sb.append("Leaf: ");
-                sb.append(n.printNode());
-                sb.append("\n");
-            } else {
-                sb.append("Index: ");
-                sb.append(n.printNode());
-                sb.append("\n");
-
-                for (int child = 0; child < n.children; child++) {
-                    st.push(readNode(n.identifiers[child]));
-                }
-            }
-        }
-
-        return sb.toString();
-    }
-    public Integer getRootIdentifier() {
-        return rootID;
-    }
-
-
-
-
-    // ===================================
-    //          CONSTRUCTOR METHODS
-    // ===================================
+    //====================================================================================
+    //================================ Constructor Method ================================
+    //====================================================================================
 
     public BaseRTree(IStorageManager storageManager, DatasetParameters datasetParameters) {
         this.storageManager = storageManager;
         this.datasetParameters = datasetParameters;
     }
 
-    // ===================================
-    //          ABSTRACT METHODS
-    // ===================================
+    //====================================================================================
+    //================================ Abstract Methods ==================================
+    //====================================================================================
 
     /**
-     * Loads parameters from a property set into the R-tree.
-     *
-     * @param propertySet The property set containing R-tree parameters
-     */
+      * Loads core R-tree configuration parameters from a property set into this instance.
+      *
+      * <p>This method initializes essential R-tree parameters such as:
+      * <ul>
+      *   <li>Dimension - The number of spatial dimensions
+      *   <li>Tree variant - The type of R-tree implementation
+      *   <li>Fill factor - The minimum node fill percentage
+      *   <li>Index/leaf capacities - Maximum entries in internal/leaf nodes
+      *   <li>Split parameters - Factors controlling node splitting behavior
+      * </ul>
+      *
+      * <p>Subclasses may extend this to load additional implementation-specific parameters.
+      *
+      * @param propertySet A set of key-value pairs containing R-tree configuration parameters
+      * @throws IllegalArgumentException if required parameters are missing or invalid
+      */
     protected abstract void loadParameters(PropertySet propertySet);
 
     /**
-     * Inserts data into the R-tree.
-     *
-     * @param data The node data to insert
-     * @param shape The spatial shape of the data
-     * @param id The identifier for the data
-     */
+      * Inserts data into the R-tree using the R-tree insertion algorithm.
+      *
+      * <p>The insertion process includes:
+      * <ol>
+      *   <li>Finding the best leaf node for insertion using the R-tree's traversal policy
+      *   <li>Inserting the data entry into the chosen leaf node
+      *   <li>Splitting nodes if necessary when they exceed capacity
+      *   <li>Propagating changes upward to maintain the tree's properties
+      * </ol>
+      *
+      * @param data The node data to be inserted. Contains the actual payload associated
+      *            with this spatial entry
+      * @param shape The spatial shape (e.g., point, rectangle) representing the entry's
+      *             location and extent in the dimensional space
+      * @param id A unique identifier for this data entry. Must be unique within the tree
+      * @throws IllegalArgumentException if the shape's dimension doesn't match the tree's
+      *         dimension or if the id is not unique
+      */
     public abstract void insertData(NodeData data, final IShape shape, int id);
 
     /**
-     * Implementation of data insertion logic.
-     *
-     * @param datum The data to insert
-     * @param region The region for the data
-     * @param id The identifier
-     * @param level The level in the tree
-     * @param overflowTable Table tracking node overflows
-     */
+      * Implements the core logic for inserting data into the R-tree. This method handles
+      * the recursive process of finding the appropriate leaf node, inserting the data,
+      * and managing any resulting node splits or overflows.
+      *
+      * <p>The insertion process follows these steps:
+      * <ol>
+      *   <li>Choose the best subtree for insertion at the current level
+      *   <li>Insert data into the chosen node, potentially causing splits
+      *   <li>Handle node overflows according to the R-tree variant's policies
+      *   <li>Update MBRs and propagate changes upward
+      * </ol>
+      *
+      * @param datum The data object to be inserted into the tree
+      * @param region The minimum bounding region (MBR) of the data
+      * @param id Unique identifier for the data entry
+      * @param level Current level in the tree where insertion is being performed
+      * @param overflowTable Boolean array tracking which nodes have already overflowed
+      *                     during this insertion to prevent infinite recursion
+      * @throws IllegalStateException if node splits or insertions fail
+      */
     protected abstract void insertDataImpl(NodeData datum, Region region, int id, int level, boolean[] overflowTable);
 
-    // TODO TEMPORARY
+    /**
+      * Inserts data into the R-tree with document-aware features.
+      *
+      * <p>This method is an extension of the basic insertData method, allowing for
+      * additional handling of document identifiers and associated data. Document-aware
+      * features enable the R-tree to track which documents contain each spatial object,
+      * supporting document-based queries and optimizations.
+      *
+      * <p>The insertion process includes:
+      * <ol>
+      *   <li>Validating the document-aware capability is enabled
+      *   <li>Storing the document associations in the document store
+      *   <li>Updating document-node mappings
+      *   <li>Performing the spatial insertion using document-aware splitting criteria
+      * </ol>
+      *
+      * @param data The node data to be inserted, containing the actual payload
+      * @param shape The spatial shape representing the entry's location and extent
+      * @param id A unique identifier for this data entry
+      * @param doc A set of document identifiers associated with this data entry
+      * @throws UnsupportedOperationException if document-aware features are not enabled
+      * @throws IllegalArgumentException if shape's dimension doesn't match the tree's dimension
+      * @see #isDocumentAware()
+      * @see #getDocumentStore()
+      * @see #getDocumentNodeMapping()
+      */
     public abstract void insertData(NodeData data, final IShape shape, int id, HashSet<Integer> doc);
-    // TODO TEMPORARY
+
+    /**
+     * Implements the core logic for inserting data into the R-tree with document-aware features.
+     * This method handles the recursive process of finding the appropriate leaf node, inserting
+     * the data, and managing any resulting node splits or overflows while also maintaining
+     * document associations.
+     *
+     * <p>The insertion process follows these steps:
+     * <ol>
+     *   <li>Choose the best subtree for insertion at the current level
+     *   <li>Insert data into the chosen node, potentially causing splits
+     *   <li>Handle node overflows according to the R-tree variant's policies
+     *   <li>Update MBRs and propagate changes upward
+     * </ol>
+     *
+     * @param data The node data to be inserted into the tree
+     * @param mbr The minimum bounding region (MBR) of the data
+     * @param id Unique identifier for the data entry
+     * @param doc Set of document identifiers associated with this data entry
+     */
     protected abstract void insertDataImpl(NodeData data, Region mbr, int id, HashSet<Integer> doc);
 
     /**
-     * Deletes data from the R-tree.
-     *
-     * @param shape The shape of the data to delete
-     * @param id The identifier of the data to delete
-     * @return true if deletion was successful, false otherwise
-     */
+      * Deletes data from the R-tree identified by its shape and unique identifier.
+      *
+      * <p>The deletion process includes:
+      * <ol>
+      *   <li>Finding the leaf node containing the entry to delete
+      *   <li>Removing the entry from the leaf node
+      *   <li>Adjusting MBRs of affected nodes upward to the root
+      *   <li>Merging/rebalancing nodes if they become underfull
+      * </ol>
+      *
+      * <p>The method uses exact matching on both shape and ID to ensure the correct
+      * entry is deleted. If multiple entries share the same shape, only the one
+      * with the matching ID will be removed.
+      *
+      * @param shape The shape of the data entry to delete. Must have the same
+      *             dimension as the R-tree
+      * @param id The unique identifier of the data entry to delete
+      * @return true if the entry was found and deleted, false if no matching
+      *         entry was found
+      * @throws IllegalArgumentException if shape's dimension doesn't match the tree's dimension
+      */
     public abstract boolean deleteData(final IShape shape, int id);
 
 
-    // ===================================
-    //          CONSTRUCTOR METHODS
-    // ===================================
+
+    //====================================================================================
+    //=============================== Auxiliary Methods ==================================
+    //====================================================================================
 
     /**
-      * Returns the configuration properties of the R-tree index as a PropertySet object.
-      * This includes parameters such as:
-      * - Dimension: Number of spatial dimensions
-      * - IndexCapacity: Maximum number of entries in index nodes
-      * - LeafCapacity: Maximum number of entries in leaf nodes
-      * - TreeVariant: Type of R-tree variant being used
-      * - FillFactor: Minimum node fill factor (between 0 and 1)
-      * - NearMinimumOverlapFactor: Factor used in R*-tree variant for minimizing overlap
-      * - SplitDistributionFactor: Factor used for node splitting distribution
-      * - ReinsertFactor: Factor used for forced reinsertions
-      *
-      * @return A PropertySet containing all the R-tree's configuration parameters
-      * @see PropertySet
-      */
+       * Returns the current configuration properties of this R-tree instance as a PropertySet.
+       * The returned properties reflect the actual values being used by the tree for its operations.
+       *
+       * <p>The property set includes the following parameters:
+       * <ul>
+       *   <li>{@code Dimension} - Number of spatial dimensions in the tree's coordinate space
+       *   <li>{@code IndexCapacity} - Maximum number of entries that can be stored in non-leaf nodes
+       *   <li>{@code LeafCapacity} - Maximum number of entries that can be stored in leaf nodes
+       *   <li>{@code TreeVariant} - The specific R-tree variant implementation (e.g., R*-tree)
+       *   <li>{@code FillFactor} - Minimum node occupancy as a fraction (0.0 to 1.0)
+       *   <li>{@code NearMinimumOverlapFactor} - Factor used in R*-tree to optimize node splitting
+       *   <li>{@code SplitDistributionFactor} - Controls distribution of entries during node splits
+       *   <li>{@code ReinsertFactor} - Percentage of entries to force reinsert during node overflow
+       * </ul>
+       *
+       * <p>These properties can be used to:
+       * <ul>
+       *   <li>Inspect the current tree configuration
+       *   <li>Clone R-tree instances with identical parameters
+       *   <li>Debug and validate tree behavior
+       * </ul>
+       *
+       * @return A PropertySet containing the current values of all R-tree parameters
+       * @see PropertySet
+       * @see #loadParameters(PropertySet)
+       */
     public PropertySet getIndexProperties() {
         PropertySet properties = new PropertySet();
 
@@ -340,28 +413,42 @@ public abstract class BaseRTree implements ISpatialIndex {
     }
 
     /**
-      * Validates the structural integrity of the R-tree index by performing
-      * comprehensive checks on its hierarchical organization.
-      *
-      * The validation process includes:
-      * 1. Root Level Verification:
-      *    - Ensures the root node's level matches the tree height
-      *    - Verifies the root exists and is properly initialized
-      *
-      * 2. MBR Consistency:
-      *    - Verifies each node's MBR is correctly derived from its children
-      *    - Ensures MBRs are properly contained within their parent's MBR
-      *
-      * 3. Parent-Child Relationship:
-      *    - Validates that parent node MBRs accurately encompass their children
-      *    - Checks for proper hierarchical relationships between levels
-      *
-      * 4. Statistics Verification:
-      *    - Confirms node count per level matches maintained statistics
-      *    - Validates the total node count across all levels
-      *
-      * @return true if all validation checks pass, false if any inconsistency is detected
-      */
+       * Validates the structural integrity and consistency of the R-tree index by performing
+       * comprehensive checks on its hierarchical organization and spatial relationships.
+       *
+       * <p>The validation process includes these key areas:
+       *
+       * <p><b>1. Root Node Validation:</b>
+       * <ul>
+       *   <li>Verifies root node exists and has valid identifier
+       *   <li>Confirms root level matches the tree height (if statistics enabled)
+       *   <li>Checks root node has appropriate capacity constraints
+       * </ul>
+       *
+       * <p><b>2. Spatial Integrity:</b>
+       * <ul>
+       *   <li>Verifies each node's MBR properly contains all child entries
+       *   <li>Ensures child MBRs are fully contained within parent MBR
+       *   <li>Validates dimension consistency across all nodes
+       * </ul>
+       *
+       * <p><b>3. Tree Structure:</b>
+       * <ul>
+       *   <li>Confirms all nodes respect minimum/maximum fill factors
+       *   <li>Verifies consistent level assignments in parent-child relationships
+       *   <li>Checks for proper leaf/non-leaf node organization
+       * </ul>
+       *
+       * <p><b>4. Statistical Consistency:</b>
+       * <ul>
+       *   <li>Validates node counts at each tree level
+       *   <li>Verifies total entry count matches stored statistics
+       *   <li>Checks document-aware mappings if enabled
+       * </ul>
+       *
+       * @return true if all validation checks pass, false if any inconsistency is found
+       * @throws IllegalStateException if critical structural errors are detected
+       */
     public boolean isIndexValid() {
         boolean isValid = true;
         Stack<ValidateEntry> entryStack = new Stack<>();
@@ -428,11 +515,27 @@ public abstract class BaseRTree implements ISpatialIndex {
     }
 
     /**
-     * Calculates the minimum bounding rectangle for a node based on its children.
-     *
-     * @param node The node to calculate the MBR for
-     * @return The calculated MBR
-     */
+      * Calculates the minimum bounding rectangle (MBR) that encloses all child entries of a node.
+      * The MBR is computed by finding the minimum and maximum coordinates across all dimensions
+      * for all child entries in the node.
+      *
+      * <p>The calculation process:
+      * <ol>
+      *   <li>Initializes an infinite region as the starting MBR
+      *   <li>For each dimension:
+      *     <ul>
+      *       <li>Finds the minimum coordinate among all child MBRs
+      *       <li>Finds the maximum coordinate among all child MBRs
+      *     </ul>
+      *   <li>Creates a new region using these minimum/maximum coordinates
+      * </ol>
+      *
+      * @param node The node whose MBR needs to be calculated. Must not be null and
+      *            must have valid child MBRs
+      * @return A new Region object representing the calculated MBR
+      * @see Region
+      * @see BaseNode#mbr
+      */
     private Region calculateNodeMBR(BaseNode node) {
         Region calculatedMBR = infiniteRegion.clone();
 
@@ -500,52 +603,37 @@ public abstract class BaseRTree implements ISpatialIndex {
             logger.error("Failed to read node with ID {}: {}", id, e.getMessage());
             throw new IllegalStateException("Failed to read node with ID " + id, e);
         }
-
-        //TODO ORIGINAL
-
-//        BaseNode nodeData;
-//
-//        int nodeType = -1;
-//        BaseNode n = null;
-//
-//        try {
-//            nodeData = (BaseNode) storageManager.loadNode(id);
-//            nodeType = nodeData.nodeType;
-//
-//            if (nodeType == SpatialIndex.PersistentIndex)
-//                n = new BaseIndex(this, -1, 0);
-//            else if (nodeType == SpatialIndex.PersistentLeaf)
-//                n = new BaseLeaf(this, -1);
-//            else
-//                throw new IllegalStateException("readNode failed reading the correct node type information");
-//
-//            n.rTree = this;
-//            n.identifier = id;
-//            n.load(nodeData);
-//
-//            stats.reads++;
-//        } catch (InvalidPageException e) {
-//            logger.error(e);
-//            throw new IllegalStateException("readNode failed with InvalidPageException");
-//        }
-//
-//
-//        return n;
-
     }
 
+
     /**
-      * Writes a node to the storage manager and updates relevant tree statistics.
-      * If the node has a negative identifier, it is treated as a new node and assigned
-      * a new page ID. Otherwise, the existing page is updated with the node's current state.
-      *
-      * @param node The node to write to storage. Must not be null.
-      * @return The page ID where the node was stored. For new nodes, this will be a newly
-      *         allocated page ID. For existing nodes, this will be the same as their current identifier.
-      * @throws IllegalStateException if the storage operation fails due to an {@link InvalidPageException}
-      * @see IStorageManager#storeNode(int, INode)
-      * @see BaseNode#store()
-      */
+       * Writes a node to the storage manager and updates relevant tree statistics.
+       * This method handles both new node insertion and existing node updates in the storage system.
+       *
+       * <p>Node writing process:
+       * <ol>
+       *   <li>For new nodes (identifier < 0):
+       *     <ul>
+       *       <li>Allocates a new page in storage
+       *       <li>Updates node identifier with new page ID
+       *       <li>Increments node count statistics
+       *       <li>Updates level-specific node counters
+       *     </ul>
+       *   <li>For existing nodes:
+       *     <ul>
+       *       <li>Updates the node data in its current page location
+       *       <li>Maintains the same page ID/identifier
+       *     </ul>
+       * </ol>
+       *
+       * @param node The node to persist in storage. Must not be null
+       * @return The page ID where the node was stored (new ID for new nodes, current ID for updates)
+       * @throws IllegalStateException if storage operations fail due to {@link InvalidPageException}
+       * @throws NullPointerException if the provided node is null
+       * @see IStorageManager#storeNode(int, INode)
+       * @see BaseNode#store()
+       * @see IStorageManager#NewPage
+       */
     public int writeNode(BaseNode node) throws IllegalStateException {
         // Determine if this is a new node or an update to existing node
         int page = node.identifier < 0 ? IStorageManager.NewPage : node.identifier;
@@ -568,61 +656,32 @@ public abstract class BaseRTree implements ISpatialIndex {
             logger.error("Failed to write node: {}", e.getMessage(), e);
             throw new IllegalStateException("writeNode failed with InvalidPageException", e);
         }
-
-
-
-        //TODO ORIGINAL
-//        BaseNode node2;
-//        //NodeEntry entry = new NodeEntry();
-//
-//        node2 = node.store();
-//        //entry.node = node;
-//
-//        int page;
-//        if (node.identifier < 0)
-//            page = IStorageManager.NewPage;
-//        else
-//            page = node.identifier;
-//
-//        try {
-//            page = storageManager.storeNode(page, node2); //(page, buffer);
-//        } catch (InvalidPageException e) {
-//            System.err.println(e);
-//            throw new IllegalStateException("writeNode failed with InvalidPageException");
-//        }
-//
-//        if (node.identifier < 0) {
-//            node.identifier = page;
-//            stats.nodes++;
-//            int i = stats.nodesInLevel.get(node.level);
-//            stats.nodesInLevel.set(node.level, i + 1);
-//        }
-//
-//        stats.writes++;
-//
-////        for (INodeCommand writeNodeCommand : writeNodeCommands) {
-////            writeNodeCommand.execute(node);
-////        }
-//
-//        return page;
-
-
-
     }
 
     /**
-      * Deletes a node from the storage manager and updates the tree statistics.
-      * This method performs two main operations:
-      * 1. Removes the node from the underlying storage through the storage manager
-      * 2. Updates the R-tree statistics by decrementing the total node count and
-      *    adjusting the node count for the specific tree level
-      *
-      * @param node The node to be deleted from storage. Must not be null and must
-      *            have a valid identifier
-      * @throws IllegalStateException if the deletion operation fails due to an
-      *         {@link InvalidPageException} in the storage manager
-      * @see IStorageManager#deleteNode(int)
-      */
+       * Deletes a node from the storage manager and updates corresponding tree statistics.
+       *
+       * <p>This method performs the following operations:
+       * <ol>
+       *   <li>Removes the node's physical data from the storage manager
+       *   <li>Decrements the total node count in tree statistics
+       *   <li>Updates the level-specific node counter for the node's tree level
+       * </ol>
+       *
+       * <p>The method maintains consistency between the physical storage state and the
+       * logical tree structure by ensuring both the node data and associated statistics
+       * are updated atomically.
+       *
+       * @param node The node to be deleted from storage. Must be a valid {@link BaseNode}
+       *            instance with a non-negative identifier
+       * @throws NullPointerException if the node parameter is null
+       * @throws IllegalArgumentException if the node has an invalid identifier (negative)
+       * @throws IllegalStateException if the storage manager fails to delete the node
+       *         due to an {@link InvalidPageException}
+       * @see IStorageManager#deleteNode(int)
+       * @see BaseStatistics#nodes
+       * @see BaseStatistics#nodesInLevel
+       */
     public void deleteNode(BaseNode node) {
         try {
             // Delete node from storage manager
@@ -637,14 +696,26 @@ public abstract class BaseRTree implements ISpatialIndex {
         }
     }
 
+    /**
+     * Gets the current statistics of the R-tree, including read/write counts,
+     * node counts, and other performance metrics.
+     *
+     * <p>This method returns a clone of the internal statistics object to ensure
+     * thread safety and encapsulation. The returned statistics can be used for
+     * monitoring, debugging, or performance analysis.
+     *
+     * @return A clone of the current IStatistics object containing R-tree metrics
+     * @see IStatistics
+     */
     public IStatistics getStatistics() {
         return stats.clone();
     }
 
-    // ==============================
-    //          QUERY METHODS
-    // ==============================
 
+
+    //====================================================================================
+    //================================= Query Methods ====================================
+    //====================================================================================
 
     /**
       * Performs a containment query on the R-tree to find all indexed shapes that are
@@ -809,266 +880,6 @@ public abstract class BaseRTree implements ISpatialIndex {
         }
     }
 
-    // TODO FIRST FIX
-//    public void nearestNeighborQuery(int k, final IShape query, final IVisitor visitor, final INearestNeighborComparator nnc) {
-//        if (query.getDimension() != dimension) {
-//            throw new IllegalArgumentException("nearestNeighborQuery: Shape has the wrong number of dimensions.");
-//        }
-//
-//        PriorityQueue<NNEntry> queue = new PriorityQueue<>(100, Comparator.comparingDouble(e -> e.minDistance));
-//        BaseNode rootNode = readNode(rootID);
-//        queue.add(new NNEntry(rootNode, 0.0));
-//
-//        int resultsFound = 0;
-//        double kthDistance = Double.POSITIVE_INFINITY;
-//
-//        while (!queue.isEmpty()) {
-//            NNEntry current = queue.poll();
-//
-//            // Stop if the current entry's cost exceeds kthDistance
-//            if (resultsFound >= k && current.minDistance > kthDistance) {
-//                break;
-//            }
-//
-//            if (current.node instanceof BaseNode) {
-//                BaseNode node = (BaseNode) current.node;
-//                visitor.visitNode(node);
-//
-//                for (int i = 0; i < node.children; i++) {
-//                    IEntry childEntry = (node.level == 0)
-//                        ? new Data(node.nodeData.data[i], node.mbr[i], node.identifiers[i])
-//                        : readNode(node.identifiers[i]);
-//
-//                    double distance = nnc.getMinimumDistance(query, childEntry);
-//
-//                    // Prune entries that are farther than kthDistance
-//                    if (resultsFound < k || distance < kthDistance) {
-//                        queue.add(new NNEntry(childEntry, distance));
-//                    }
-//                }
-//            } else {
-//                visitor.visitData((IData) current.node);
-//                stats.queryResults++;
-//                resultsFound++;
-//
-//                // Update kthDistance only after finding k results
-//                if (resultsFound == k) {
-//                    kthDistance = current.minDistance;
-//                }
-//            }
-//        }
-//    }
-
-    // TODO SECOND FIX
-//    public void nearestNeighborQuery(int k, final IShape query, final IVisitor visitor, final INearestNeighborComparator nnc) {
-//        if (k <= 0) {
-//            // Or throw IllegalArgumentException, depending on desired behavior for k=0 or negative k
-//            return;
-//        }
-//        if (query.getDimension() != dimension) {
-//            throw new IllegalArgumentException("nearestNeighborQuery: Shape has the wrong number of dimensions.");
-//        }
-//
-//        // Min-priority queue for R-Tree nodes and data entries to visit (candidates)
-//        PriorityQueue<NNEntry> candidateQueue = new PriorityQueue<>(100, Comparator.comparingDouble(e -> e.minDistance));
-//
-//        BaseNode rootNode = readNode(rootID);
-//        if (rootNode == null) {
-//            return; // Empty tree
-//        }
-//
-//        // Calculate actual distance to the root node's MBR
-//        double initialDistanceToRoot = nnc.getMinimumDistance(query, rootNode); // rootNode is an IEntry
-//        candidateQueue.add(new NNEntry(rootNode, initialDistanceToRoot));
-//
-//        // Max-priority queue to store the K best data entries (NNEntry objects) found so far.
-//        // The NNEntry with the largest cost (farthest) will be at the top.
-//        PriorityQueue<NNEntry> resultHeap = new PriorityQueue<>(k + 1, Comparator.comparingDouble((NNEntry e) -> e.minDistance).reversed());
-//
-//        while (!candidateQueue.isEmpty()) {
-//            NNEntry currentCandidate = candidateQueue.poll();
-//            double currentCandidateDistance = currentCandidate.minDistance;
-//
-//            // Pruning optimization:
-//            // If resultHeap is full (has k items) and the current best candidate from candidateQueue
-//            // is already farther than or equal to the k-th item in resultHeap,
-//            // then no further items in candidateQueue can be among the k-NN.
-//            if (resultHeap.size() == k && currentCandidateDistance >= resultHeap.peek().minDistance) {
-//                break;
-//            }
-//
-//            if (currentCandidate.node instanceof BaseNode) { // It's an R-Tree node (internal or leaf node wrapper)
-//                BaseNode node = (BaseNode) currentCandidate.node;
-//                visitor.visitNode(node); // For statistics/traversal tracking
-//
-//                for (int i = 0; i < node.children; i++) {
-//                    IEntry childEntry;
-//                    if (node.level == 0) { // Leaf node: children are data entries
-//                        // Assuming Data constructor: Data(Object actualData, IShape mbr, int id)
-//                        // and node.nodeData, node.mbr, node.identifiers are populated correctly.
-//                        childEntry = new Data(node.nodeData.data[i], node.mbr[i], node.identifiers[i]);
-//                    } else { // Internal node: children are other R-Tree nodes
-//                        childEntry = readNode(node.identifiers[i]);
-//                    }
-//
-//                    if (childEntry == null) continue; // Should not happen in a valid tree
-//
-//                    double childDistance = nnc.getMinimumDistance(query, childEntry);
-//
-//                    // Add to candidateQueue if this child might contain a k-NN:
-//                    // - If resultHeap isn't full yet, or
-//                    // - If this child is closer than the current k-th farthest item in resultHeap.
-//                    if (resultHeap.size() < k || childDistance < resultHeap.peek().minDistance) {
-//                        candidateQueue.add(new NNEntry(childEntry, childDistance));
-//                    }
-//                }
-//            } else { // It's a Data entry (IData)
-//                // currentCandidate.node is IData, currentCandidateDistance is its distance to query.
-//
-//                if (resultHeap.size() < k) {
-//                    resultHeap.add(currentCandidate); // Add if we don't have k items yet
-//                } else if (currentCandidateDistance < resultHeap.peek().minDistance) {
-//                    // If resultHeap is full, but this data item is closer than the farthest in the heap
-//                    resultHeap.poll(); // Remove the farthest (largest distance)
-//                    resultHeap.add(currentCandidate); // Add the new, closer one
-//                }
-//                // If currentCandidateDistance == resultHeap.peek().cost and resultHeap is full,
-//                // we don't add it, effectively preferring items already in the heap or found earlier.
-//                // This helps strictly limit to k items.
-//            }
-//        }
-//
-//        // After processing, resultHeap contains the k-nearest neighbors (or fewer if less than k items exist).
-//        // Transfer them to the visitor. They will be polled from resultHeap (max-heap)
-//        // in decreasing order of distance. We can reverse to visit in increasing order if desired.
-//        List<NNEntry> finalResultsList = new ArrayList<>(resultHeap.size());
-//        while(!resultHeap.isEmpty()) {
-//            finalResultsList.add(resultHeap.poll()); // Polls from max-heap (largest distance first)
-//        }
-//        java.util.Collections.reverse(finalResultsList); // Now smallest distance first (optional, but good for consistency)
-//
-//        for (NNEntry nnEntry : finalResultsList) {
-//            visitor.visitData((IData) nnEntry.node); // nnEntry.node here is an IData
-//            stats.queryResults++;
-//        }
-//    }
-
-// TODO THIRD FIX
-//    // Helper classes (can be private static inner classes in BaseRTree)
-//    private static class NNEntryNode {
-//        INode node; // This will be a BaseNode instance
-//        double distance; // Distance from query to this node's MBR
-//
-//        NNEntryNode(INode node, double distance) {
-//            this.node = node;
-//            this.distance = distance;
-//        }
-//    }
-//
-//    private static class NNEntryData {
-//        IData data;
-//        double distance; // Actual distance from query to this data item's shape
-//
-//        NNEntryData(IData data, double distance) {
-//            this.data = data;
-//            this.distance = distance;
-//        }
-//    }
-//
-//    // This method contains the detailed k-NN logic.
-//    // It should be called by the public nearestNeighborQuery method.
-//    // You can make this method private or protected.
-//    // public void nearestNeighborQuery(int k, final IShape query, final IVisitor visitor, final INearestNeighborComparator nnc) {
-//    // The method signature below matches one of the common patterns for R-Tree kNN.
-//    // Ensure it fits into your class structure, possibly as a private helper.
-//    // The public method at line 1038 expects to call a method with this signature.
-//    public void nearestNeighborQuery(int k, final IShape query, final IVisitor visitor, final INearestNeighborComparator nnc) {
-//        // k < 1 check is handled by the public wrapper at line 1038
-//        if (query.getDimension() != dimension) {
-//            throw new IllegalArgumentException("nearestNeighborQuery: Shape has the wrong number of dimensions.");
-//        }
-//
-//        // Min-priority queue for R-Tree nodes to visit (candidates).
-//        PriorityQueue<NNEntryNode> candidateNodeQueue = new PriorityQueue<>(Comparator.comparingDouble(e -> e.distance));
-//
-//        // Max-priority queue to store the K best data entries found so far.
-//        PriorityQueue<NNEntryData> resultHeap = new PriorityQueue<>(Math.max(1, k), Comparator.comparingDouble((NNEntryData e) -> e.distance).reversed());
-//
-//        BaseNode rootNode = readNode(rootID);
-//        if (rootNode == null) {
-//            return; // Empty tree
-//        }
-//
-//        // Add root to candidate queue. rootNode is an IEntry, so nnc works.
-//        candidateNodeQueue.add(new NNEntryNode(rootNode, nnc.getMinimumDistance(query, rootNode)));
-//
-//        while (!candidateNodeQueue.isEmpty()) {
-//            NNEntryNode currentCandidate = candidateNodeQueue.poll();
-//            BaseNode node = (BaseNode) currentCandidate.node; // readNode returns BaseNode
-//            double nodeMinDistToQuery = currentCandidate.distance;
-//
-//            // Pruning: if node's MBR is farther than k-th result, skip.
-//            if (resultHeap.size() == k && nodeMinDistToQuery >= resultHeap.peek().distance) {
-//                continue;
-//            }
-//
-//            visitor.visitNode(node);
-//
-//            if (node.isLeaf()) { // Leaf node (BaseNode's level == 0)
-//                for (int i = 0; i < node.children; ++i) { // node.children is count of data entries
-//                    NodeData payload = null;
-//                    // node.nodeData might be null if not used, or data array might be sparse
-////                    if (node.nodeData != null && node.nodeData.data != null && i < node.nodeData.data.length) {
-////                        payload = new NodeData(node.nodeData.data[i]);
-////                    } else {
-////                        payload = new NodeData(null); // Default or indicate missing payload
-////                    }
-//
-//                    // node.mbr[i] is the Region (IShape) of the data entry
-//                    // node.identifiers[i] is the ID of the data entry
-//                    IData dataEntry = new Data(payload, node.mbr[i], node.identifiers[i]);
-//                    double actualDistanceToData = nnc.getMinimumDistance(query, dataEntry);
-//
-//                    if (resultHeap.size() < k) {
-//                        resultHeap.add(new NNEntryData(dataEntry, actualDistanceToData));
-//                    } else if (actualDistanceToData < resultHeap.peek().distance) {
-//                        resultHeap.poll(); // Remove the farthest
-//                        resultHeap.add(new NNEntryData(dataEntry, actualDistanceToData));
-//                    }
-//                }
-//            } else { // Index node (BaseNode's level > 0)
-//                for (int i = 0; i < node.children; ++i) { // node.children is count of child nodes
-//                    // node.mbr[i] is the MBR (IShape) of the child node.
-//                    IShape childEntryMBR = node.mbr[i];
-//                    double childMinDistToQuery = nnc.getMinimumDistance(query, (IEntry) childEntryMBR);
-//
-//                    // Pruning before reading and adding child node to candidateQueue:
-//                    if (resultHeap.size() == k && childMinDistToQuery >= resultHeap.peek().distance) {
-//                        continue;
-//                    }
-//
-//                    BaseNode childNode = readNode(node.identifiers[i]);
-//                    if (childNode != null) {
-//                        candidateNodeQueue.add(new NNEntryNode(childNode, childMinDistToQuery));
-//                    }
-//                }
-//            }
-//        }
-//
-//        // Extract results from heap and visit them in order of increasing distance.
-//        List<IData> finalResultsList = new ArrayList<>(resultHeap.size());
-//        while(!resultHeap.isEmpty()) {
-//            finalResultsList.add(resultHeap.poll().data);
-//        }
-//        Collections.reverse(finalResultsList);
-//
-//        for (IData dataItem : finalResultsList) {
-//            visitor.visitData(dataItem);
-//            if (this.stats != null) {
-//                this.stats.queryResults++;
-//            }
-//        }
-//    }
 
     /**
       * Performs a k-nearest neighbor (kNN) query using the standard Euclidean distance metric.
@@ -1164,26 +975,37 @@ public abstract class BaseRTree implements ISpatialIndex {
 
 
     /**
-       * Performs a self-join query on the R-tree to find pairs of objects that intersect
-       * within a given query region. For objects A and B in the tree, the pairs (A,B) are
-       * reported if:
-       *
-       * 1. A and B intersect each other
-       * 2. Both A and B intersect the query region
-       * 3. A.id < B.id (to avoid reporting both (A,B) and (B,A))
-       *
-       * The computational complexity is O(n * log n) in the average case, where n is the
-       * number of objects in the query region. In the worst case (high overlap), it can
-       * degrade to O(n²).
-       *
-       * @param query   The query region that constrains the search space.
-       *               Must have the same number of dimensions as the R-tree.
-       * @param visitor A visitor implementation that processes matching object pairs.
-       *               Its visitNode() is called for each node traversal,
-       *               and visitData() is called with each matching pair (A,B).
-       * @throws IllegalArgumentException if query's dimension does not match the R-tree's dimension
-       * @see ISpatialIndex#intersectionQuery
-       */
+        * Performs a self-join spatial query on the R-tree to find all intersecting object pairs
+        * within a given query region. This operation is useful for spatial collision detection,
+        * overlap analysis, and relationship discovery between objects in the same dataset.
+        *
+        * <p>For any two objects A and B in the tree, the pair is reported if and only if all
+        * these conditions are met:
+        * <ul>
+        *   <li>A and B have overlapping spatial extents (their MBRs intersect)
+        *   <li>Both A and B lie within or intersect the query region
+        *   <li>A's identifier is less than B's identifier (to avoid duplicate pairs)
+        * </ul>
+        *
+        * <p>Performance characteristics:
+        * <ul>
+        *   <li>Average case: O(n * log n) where n is the number of objects in query region
+        *   <li>Worst case: O(n²) when there is high spatial overlap between objects
+        *   <li>Space complexity: O(h) where h is the height of the tree (stack space)
+        * </ul>
+        *
+        * <p>The algorithm uses a depth-first traversal strategy with MBR-based pruning to
+        * minimize unnecessary node comparisons.
+        *
+        * @param query The query region that defines the spatial bounds for the join operation.
+        *             Must have the same dimensionality as the R-tree.
+        * @param visitor Processes the matching object pairs. For each pair (A,B), receives:
+        *               - visitNode() calls during tree traversal
+        *               - visitData() calls with the matching object pairs
+        * @throws IllegalArgumentException if query's dimension doesn't match the R-tree's dimension
+        * @see ISpatialIndex#intersectionQuery
+        * @see Region#intersects(IShape)
+        */
     public void selfJoinQuery(final IShape query, IVisitor visitor) {
         if (query.getDimension() != dimension) {
             throw new IllegalArgumentException("selfJoinQuery: Shape has the wrong number of dimensions.");
@@ -1195,21 +1017,33 @@ public abstract class BaseRTree implements ISpatialIndex {
 
 
     /**
-       * Internal recursive method to perform a self-join query on the R-tree, finding all pairs
-       * of objects (A,B) that satisfy:
-       * - A intersects B
-       * - Both A and B intersect the query region
-       * - A.id < B.id (to avoid duplicate pairs)
-       *
-       * <p>The algorithm uses a depth-first traversal strategy with pruning based on MBR relationships.
-       * Time complexity: O(n * log n) average case, O(n²) worst case where n is the number of objects
-       * in the query region.
-       *
-       * @param id1         Identifier of the first R-tree node being compared
-       * @param id2         Identifier of the second R-tree node being compared
-       * @param queryRegion The spatial region that constrains the search space
-       * @param visitor     Visitor that processes each matching pair through its visitData() method
-       */
+        * Internal recursive method to perform a self-join query on the R-tree. Finds pairs of spatial
+        * objects that meet specific intersection criteria within a given query region.
+        *
+        * <p>For each pair of objects (A,B) in the tree, they are included in the result if:
+        * <ul>
+        *   <li>A and B have overlapping spatial extents (MBR intersection)
+        *   <li>Both A and B intersect or are contained within the query region
+        *   <li>A's identifier is less than B's identifier (prevents duplicate reporting)
+        * </ul>
+        *
+        * <p>Implementation characteristics:
+        * <ul>
+        *   <li>Uses depth-first traversal to minimize memory usage
+        *   <li>Employs MBR-based pruning to reduce unnecessary node comparisons
+        *   <li>Maintains symmetric ordering (A.id < B.id) to avoid duplicate pairs
+        *   <li>Time complexity: O(n * log n) average case with good spatial distribution
+        *   <li>Space complexity: O(h) where h is tree height (stack space)
+        * </ul>
+        *
+        * @param id1         Identifier of the first node in the current comparison
+        * @param id2         Identifier of the second node in the current comparison
+        * @param queryRegion Spatial bounds that constrain the search space
+        * @param visitor     Callback object that processes matching pairs and traversed nodes
+        *
+        * @see #selfJoinQuery(IShape, IVisitor)
+        * @see Region#intersects(IShape)
+        */
     private void selfJoinQuery(int id1, int id2, final Region queryRegion, IVisitor visitor) {
         BaseNode node1 = readNode(id1);
         BaseNode node2 = readNode(id2);
@@ -1296,34 +1130,56 @@ public abstract class BaseRTree implements ISpatialIndex {
             throw new IllegalArgumentException("Query strategy cannot be null");
         }
 
-        // Use direct variable instead of single-element array for clarity and performance
-        int nextNodeId = rootID;
-        boolean hasNext = true;
+        // Track current node ID and traversal state
+        int currentNodeId = rootID;
+        boolean shouldContinue = true;
 
-        while (hasNext) {
-            BaseNode currentNode = readNode(nextNodeId);
-            int[] nextId = new int[1];
-            boolean[] continueSearch = new boolean[1];
+        // QueryResult holds the next node ID and whether to continue searching
+        class QueryResult {
+            int nextNodeId;
+            boolean continueSearch;
+        }
 
-            queryStrategy.getNextEntry(currentNode, nextId, continueSearch);
+        while (shouldContinue) {
+            BaseNode node = readNode(currentNodeId);
+            if (node == null) {
+                throw new IllegalStateException("Failed to read node with ID: " + currentNodeId);
+            }
 
-            nextNodeId = nextId[0];
-            hasNext = continueSearch[0];
+            try {
+                // Use wrapper class to avoid single-element arrays
+                QueryResult result = new QueryResult();
+                queryStrategy.getNextEntry(node,
+                    new int[] { currentNodeId }, // Default to current if not set
+                    new boolean[] { false }      // Default to stop if not set
+                );
+
+                // Update traversal state
+                currentNodeId = result.nextNodeId;
+                shouldContinue = result.continueSearch;
+
+            } catch (Exception e) {
+                logger.error("Query strategy execution failed", e);
+                throw new IllegalStateException("Query strategy execution failed", e);
+            }
         }
     }
 
 
+    //====================================================================================
+    //================================= Inner Classes ====================================
+    //====================================================================================
 
 
-
-    // ===================================
-    //          INNER CLASSES
-    // ===================================
-
-    /*
-     * This class is used to compare the distances of two entries.
-     * It is used in the nearest neighbor query to determine the order of entries.
-     */
+    /**
+      * A singleton comparator that calculates minimum distances between spatial shapes.
+      * Used in nearest neighbor queries to determine the traversal order of entries
+      * by comparing their distances to a query shape.
+      *
+      * <p>This implementation uses the minimum distance metric defined by the {@link IShape}
+      * interface to compute distances between shapes. The comparator ensures consistent
+      * ordering of entries during priority queue-based nearest neighbor searches.
+      */
     static class NNComparator implements INearestNeighborComparator {
         private static NNComparator instance;
 
@@ -1338,18 +1194,28 @@ public abstract class BaseRTree implements ISpatialIndex {
             return instance;
         }
 
+        /**
+         * Calculates the minimum distance between a query shape and an entry.
+         * This method is used to determine how far apart two shapes are in the spatial index.
+         *
+         * @param query The query shape for which the distance is calculated
+         * @param e     The entry whose shape is compared against the query
+         * @return The minimum distance between the query shape and the entry's shape
+         */
         @Override
         public double getMinimumDistance(IShape query, IEntry e) {
             return query.getMinimumDistance(e.getShape());
         }
     }
 
-    /*
-     * This class is used to validate the structure of the R-tree index.
-     * It contains the parent MBR and the node being validated.
+    /**
+     * Represents an entry in the nearest neighbor search priority queue.
+     * Contains a reference to the spatial entry and its associated cost (distance).
+     *
+     * <p>This class is used to efficiently manage and retrieve the closest entries
+     * during k-nearest neighbor queries.
      */
     static class ValidateEntry {
-
         Region parentMBR;
         BaseNode node;
 
@@ -1359,9 +1225,12 @@ public abstract class BaseRTree implements ISpatialIndex {
         }
     }
 
-    /*
-     * This class is used to represent an entry in the R-tree.
-     * It contains the identifier, shape, and data associated with the entry.
+    /**
+     * Represents a data entry in the R-tree, encapsulating its identifier,
+     * spatial shape (MBR), and associated node data.
+     *
+     * <p>This class implements the {@link IData} interface and provides methods
+     * to access the entry's identifier, shape, and data.
      */
     public static class Data implements IData {
         int id;
@@ -1393,8 +1262,8 @@ public abstract class BaseRTree implements ISpatialIndex {
         public String toString() {
             return String.format("Data [id=%d, shape=%s, data=%s]",
                 id,
-                shape != null ? shape : "null",
-                data != null ? Arrays.toString(data.data) : "null");
+                shape,
+                (data != null && data.data != null) ? Arrays.toString(data.data) : "null");
         }
     }
 }

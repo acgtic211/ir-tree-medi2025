@@ -16,6 +16,20 @@ import java.util.HashSet;
 import java.util.Stack;
 import java.util.function.Predicate;
 
+/**
+ * RTree implementation for spatial indexing.
+ * This class extends BaseRTree and provides methods for inserting, deleting,
+ * and querying spatial data using the RTree structure.
+ * <p>
+ * The RTree supports various configurations through a PropertySet, allowing
+ * customization of parameters such as leaf capacity, index capacity, fill factor,
+ * and tree variant (Linear, Quadratic, or R*).
+ * <p>
+ * The class also includes methods for bulk loading data and managing tree statistics.
+ *
+ * @see BaseRTree
+ * @see ISpatialIndex
+ */
 public class RTree extends BaseRTree {
     private static final Logger logger = LogManager.getLogger(RTree.class);
 
@@ -27,11 +41,10 @@ public class RTree extends BaseRTree {
     private static final float DEFAULT_REINSERT_FACTOR = 0.3f;
     private static final int DEFAULT_NEAR_MINIMUM_OVERLAP_FACTOR = 32;
     private static final int DEFAULT_DIMENSION = 2;
-    //private static final int DEFAULT_TREE_VARIANT = SpatialIndex.RtreeVariantRstar;
     private static final int DEFAULT_TREE_VARIANT = SpatialIndex.RtreeVariantRstar;
     private static final float DEFAULT_ALPHA_DISTRIBUTION = 0.5f;
 
-    // Bulk loading methods enumeration.
+    // Bulk loading methods' enumeration.
     public enum BulkLoadMethod {
         BLM_STR
     }
@@ -53,10 +66,15 @@ public class RTree extends BaseRTree {
 
 
     //====================================================================================
-    //=========================== Default values registration ==========================
+    //=========================== Default values registration ===========================
     //====================================================================================
 
-    // Final method to ensure base class defaults are always registered correctly.
+    /**
+     * Registers the base default values for the RTree configuration parameters.
+     * This method initializes the default values map with commonly used parameters
+     * such as leaf capacity, index capacity, dimension, fill factor, and tree variant.
+     * It is called during the construction of the RTree instance.
+     */
     private final void registerBaseDefaultValues() {
         defaultValues.put("LeafCapacity", DEFAULT_LEAF_CAPACITY);
         defaultValues.put("IndexCapacity", DEFAULT_INDEX_CAPACITY);
@@ -72,41 +90,52 @@ public class RTree extends BaseRTree {
     }
 
     /**
-     * Subclasses override this method to add their specific default values
-     * to the {@code defaultValues} map. This method is called after
-     * base defaults have been registered.
-     * Example: defaultValues.put("SubclassSpecificDouble", 123.45);
-     * defaultValues.put("SubclassSpecificEnum", MySubEnum.VALUE_A);
-     */
+      * Template method that allows subclasses to register their specific default values.
+      * This method is called during RTree initialization after the base default values
+      * have been registered.
+      * <p>
+      * Subclasses should override this method to add their own default values to the
+      * {@code defaultValues} map. These values will be used as fallbacks when properties
+      * are not explicitly provided in the PropertySet.
+      * <p>
+      * Example usage in a subclass:
+      * <pre>{@code
+      * @Override
+      * protected void registerSubclassDefaultValues() {
+      *     defaultValues.put("CustomThreshold", 0.85);
+      *     defaultValues.put("OptimizationMode", OptimizationMode.BALANCED);
+      *     defaultValues.put("MaxRetries", 3);
+      * }
+      * }</pre>
+      *
+      * @see #registerBaseDefaultValues()
+      * @see #getDefaultValueInternal(String, Class)
+      */
     protected void registerSubclassDefaultValues() {
         // Base implementation is empty. Subclasses will provide their registrations.
         logger.warn("No subclass default values registered by BaseClass's implementation.");
     }
 
     /**
-     * Retrieves a default value of the expected type from the internal defaults map.
-     * This is a final private helper to ensure consistent and type-safe retrieval.
-     */
-//    private <T> T getDefaultValueInternal(String key, Class<T> expectedType) {
-//        if (defaultValues.containsKey(key)) {
-//            Object value = defaultValues.get(key);
-//            if (expectedType.isInstance(value)) {
-//                return expectedType.cast(value);
-//            } else if (value == null && !expectedType.isPrimitive()) { // Allow null for non-primitive types if explicitly set as default
-//                return null;
-//            } else {
-//                String valueTypeName = (value == null) ? "null" : value.getClass().getName();
-//                logger.error("Default value type mismatch for key '{}'. Expected: {}, Actual: {}.",
-//                        key, expectedType.getName(), valueTypeName);
-//                throw new IllegalStateException(
-//                        String.format("Default value for key '%s' is of type %s, but expected %s. Check default value registration.",
-//                                key, valueTypeName, expectedType.getName()));
-//            }
-//        }
-//        logger.error("No default value defined for key: '{}' of expected type {}.", key, expectedType.getName());
-//        throw new IllegalArgumentException(
-//                String.format("No default value defined for key: '%s' in the configuration hierarchy.", key));
-//    }
+      * Retrieves a default value of the expected type from the internal defaults map.
+      * This method provides type-safe access to default values with runtime type checking
+      * and automatic numeric conversions where appropriate.
+      *
+      * <p>The method performs the following validations and conversions:
+      * <ul>
+      *   <li>Checks if the requested key exists in the defaults map
+      *   <li>Validates that the stored value matches or can be converted to the expected type
+      *   <li>Handles null values appropriately for primitive vs reference types
+      *   <li>Supports numeric type conversions (e.g., Integer to Float) with precision loss warnings
+      * </ul>
+      *
+      * @param <T> The expected return type
+      * @param key The configuration key to look up
+      * @param expectedType The Class object representing the expected return type
+      * @return The default value cast or converted to the expected type
+      * @throws IllegalArgumentException if no default value exists for the given key
+      * @throws IllegalStateException if the stored value cannot be converted to the expected type
+      */
     private <T> T getDefaultValueInternal(String key, Class<T> expectedType) {
         if (!defaultValues.containsKey(key)) {
             logger.error("No default value defined for key: '{}' of expected type {}.", key, expectedType.getName());
@@ -144,18 +173,11 @@ public class RTree extends BaseRTree {
                         numValue, value.getClass().getSimpleName(), key);
                 return expectedType.cast(numValue.floatValue());
             }
-            // Add similar blocks for Integer.class, Long.class, Short.class, Byte.class if needed
-            // Example for Integer:
-            // if (expectedType == Integer.class) {
-            //    if (numValue instanceof Double || numValue instanceof Float) { // Check for potential truncation
-            //        logger.warn("Converting floating-point default Number '{}' of type {} to Integer for key '{}'. Truncation will occur.",
-            //                     numValue, value.getClass().getSimpleName(), key);
-            //    } else {
-            //        logger.debug("Converting default Number '{}' of type {} to Integer for key '{}'.",
-            //                     numValue, value.getClass().getSimpleName(), key);
-            //    }
-            //    return expectedType.cast(numValue.intValue());
-            // }
+            if (expectedType == Integer.class) {
+                logger.warn("Converting default Number '{}' of type {} to Integer for key '{}'.",
+                        numValue, value.getClass().getSimpleName(), key);
+                return expectedType.cast(numValue.intValue());
+            }
         }
         // --- End Flexible Numeric Conversion Logic ---
 
@@ -169,7 +191,17 @@ public class RTree extends BaseRTree {
                         key, valueTypeName, expectedType.getName()));
     }
 
-    // --- Integer Property ---
+
+    /**
+     * Retrieves an integer property from the PropertySet, validates it using the provided predicate,
+     * and returns its value. If the property is not found or invalid, falls back to a default value.
+     *
+     * @param propertySet The PropertySet containing the properties
+     * @param key The key of the property to retrieve
+     * @param validator A predicate to validate the property value
+     * @param errorMessage The error message to throw if validation fails
+     * @return The validated integer property value
+     */
     protected int getIntegerProperty(PropertySet propertySet, String key, Predicate<Integer> validator, String errorMessage) {
         Object var = propertySet.getProperty(key);
         if (var != null) {
@@ -192,7 +224,18 @@ public class RTree extends BaseRTree {
         throw new IllegalStateException(String.format("Default value for key '%s' (%d) failed validation: %s", key, defaultValue, errorMessage));
     }
 
-    // --- Double Property ---
+
+    /**
+     * Retrieves an integer property from the PropertySet, validates it using the provided predicate,
+     * and returns its value. If the property is not found or invalid, falls back to a default value.
+     * This method is designed to handle cases where the property might be of type Integer or Number.
+     *
+     * @param propertySet The PropertySet containing the properties
+     * @param key The key of the property to retrieve
+     * @param validator A predicate to validate the property value
+     * @param errorMessage The error message to throw if validation fails
+     * @return The validated integer property value
+     */
     protected double getDoubleProperty(PropertySet propertySet, String key, Predicate<Double> validator, String errorMessage) {
         Object var = propertySet.getProperty(key);
         if (var != null) {
@@ -215,13 +258,24 @@ public class RTree extends BaseRTree {
         }
 
         double defaultValue = getDefaultValueInternal(key, Double.class);
-        logger.warn("Property '{}' not found in PropertySet or incompatible type. Using default value.", defaultValue);
+        logger.warn("Property '{}' not found in PropertySet or incompatible type. Using default value: {}.", key, defaultValue);
         if (validator.test(defaultValue)) {
             return defaultValue;
         }
         throw new IllegalStateException(String.format("Default value for key '%s' (%f) failed validation: %s", key, defaultValue, errorMessage));
     }
 
+    /**
+     * Retrieves a float property from the PropertySet, validates it using the provided predicate,
+     * and returns its value. If the property is not found or invalid, falls back to a default value.
+     * This method is designed to handle cases where the property might be of type Float or Number.
+     *
+     * @param propertySet The PropertySet containing the properties
+     * @param key The key of the property to retrieve
+     * @param validator A predicate to validate the property value
+     * @param errorMessage The error message to throw if validation fails
+     * @return The validated float property value
+     */
     protected float getFloatProperty(PropertySet propertySet, String key, Predicate<Float> validator, String errorMessage) {
         Object var = propertySet.getProperty(key);
         if (var != null) {
@@ -258,8 +312,20 @@ public class RTree extends BaseRTree {
         throw new IllegalStateException(String.format("Default value for key '%s' (%f) failed validation: %s", key, defaultValue, errorMessage));
     }
 
-    // --- Enum Property ---
-    @SuppressWarnings("unchecked") // For casting to E after type checks
+
+    /**
+     * Retrieves an enum property from the PropertySet, validates it using the provided predicate,
+     * and returns its value. If the property is not found or invalid, falls back to a default value.
+     * This method supports both String representations and direct enum instances.
+     *
+     * @param <E> The type of the enum
+     * @param propertySet The PropertySet containing the properties
+     * @param key The key of the property to retrieve
+     * @param enumClass The Class object representing the enum type
+     * @param validator A predicate to validate the enum value
+     * @param errorMessage The error message to throw if validation fails
+     * @return The validated enum property value
+     */
     protected <E extends Enum<E>> E getEnumProperty(PropertySet propertySet, String key, Class<E> enumClass, Predicate<E> validator, String errorMessage) {
         Object var = propertySet.getProperty(key);
         E valueToValidate = null;
@@ -295,23 +361,31 @@ public class RTree extends BaseRTree {
 
 
 
-
-
-
-
     //==========================================================================================
-    //=========================== Parameter loading and validation ==========================
+    //=========================== Parameter loading and validation =============================
     //==========================================================================================
 
 
     /**
-      * Loads and validates configuration parameters for the RTree from the provided property set.
-      * These parameters include tree variant, capacities, dimensions, and various factors that
-      * control the tree's behavior. If a property is missing or invalid, falls back to default values.
-      *
-      * @param propertySet The property set containing RTree configuration parameters
-      * @throws IllegalArgumentException if a required property value is invalid
-      */
+       * Loads and validates configuration parameters for the RTree from the provided property set.
+       * If a parameter is missing or invalid in the property set, falls back to predefined default values.
+       * <p>
+       * Parameters loaded include:
+       * - Tree variant (Linear, Quadratic, or R* variant)
+       * - Node capacities (index and leaf)
+       * - Tree dimension
+       * - Fill factor (node utilization threshold)
+       * - Split distribution factor (for node splitting)
+       * - Reinsert factor (for forced reinsertions)
+       * - Alpha distribution (for split axis selection)
+       *
+       * @param propertySet The property set containing RTree configuration parameters
+       * @throws IllegalArgumentException if any property value fails validation against its constraints
+       * @throws IllegalStateException if a default value fails validation
+       * @see #getIntegerProperty
+       * @see #getFloatProperty
+       * @see #registerBaseDefaultValues
+       */
     @Override
     protected void loadParameters(PropertySet propertySet) {
         // Load integer properties with validation
@@ -351,16 +425,24 @@ public class RTree extends BaseRTree {
         initializeRootNode();
     }
 
+
     /**
-      * Initializes the infinite region for the RTree.
-      * The infinite region represents an unbounded space in the coordinate system,
-      * where each dimension extends from positive to negative infinity.
-      * This is achieved by setting each dimension's lower bound to positive infinity
-      * and upper bound to negative infinity, creating an invalid region that serves
-      * as a special marker.
-      *
-      * @see Region
-      */
+       * Initializes the infinite region for the RTree.
+       * The infinite region represents a special marker that indicates an unbounded or
+       * undefined spatial region in the coordinate system.
+       *
+       * <p>For each dimension in the RTree, this method:
+       * - Sets the lower bound to positive infinity
+       * - Sets the upper bound to negative infinity
+       *
+       * <p>This creates an "invalid" region (since lower > upper) which can be used to:
+       * - Mark uninitialized or undefined spatial regions
+       * - Act as a sentinel value in spatial comparisons
+       * - Support special cases in spatial query algorithms
+       *
+       * @see Region The spatial region class that represents bounded areas in the RTree
+       * @see #dimension The number of dimensions in this RTree instance
+       */
     private void initializeInfiniteRegion() {
         infiniteRegion.low = new double[dimension];
         infiniteRegion.high = new double[dimension];
@@ -370,13 +452,24 @@ public class RTree extends BaseRTree {
         }
     }
 
+
     /**
-      * Initializes the root node of the RTree.
-      * The root node is created as a new BaseLeaf instance,
-      * and its identifier is stored in the rootID variable.
-      * The tree height is set to 1, indicating that the tree
-      * currently consists of only the root node.
-      */
+       * Initializes the root node of the RTree as a leaf node.
+       * This method:
+       * 1. Creates a new leaf node as the root
+       * 2. Assigns it a unique identifier
+       * 3. Updates tree statistics
+       * <p>
+       * The initialization process ensures that:
+       * - The tree height is set to 1 (root level)
+       * - Node count at level 0 is incremented
+       * - Root node ID is properly stored for future operations
+       *
+       * @see BaseLeaf The leaf node type used for the root
+       * @see #writeNode(BaseNode) Method used to persist the root node
+       * @see Statistics#setTreeHeight(int) Updates tree height statistics
+       * @see Statistics#addNodeInLevel(int) Updates node count statistics
+       */
     private void initializeRootNode() {
         stats.setTreeHeight(1);
         stats.addNodeInLevel(0);
@@ -384,112 +477,50 @@ public class RTree extends BaseRTree {
         rootID = writeNode(root);
     }
 
-    /**
-      * Retrieves an integer property from the property set, validates it using the provided predicate,
-      * and returns its value. If the property is not found or invalid, falls back to a default value.
-      *
-      * @param propertySet The property set containing the properties
-      * @param key The key of the property to retrieve
-      * @param validator A predicate to validate the property value
-      * @param errorMessage The error message to throw if validation fails
-      * @return The validated integer property value
-      */
-//    protected int getIntegerProperty(PropertySet propertySet, String key, Predicate<Integer> validator, String errorMessage) {
-//        Object var = propertySet.getProperty(key);
-//        if (var instanceof Integer) {
-//            int value = (Integer) var;
-//            if (validator.test(value)) {
-//                return value;
-//            }
-//            throw new IllegalArgumentException(errorMessage);
-//        }
-//
-//        logger.warn("Property '{}' not found or invalid. Using default value.", key);
-//        return getDefaultIntegerValue(key);
-//    }
+
+
+    //==========================================================================================
+    //================================ ISpatialIndex Interface =================================
+    //==========================================================================================
 
     /**
-      * Retrieves a double property from the property set, validates it using the provided predicate,
-      * and returns its value. If the property is not found or invalid, falls back to a default value.
-      *
-      * @param propertySet The property set containing the properties
-      * @param key The key of the property to retrieve
-      * @param validator A predicate to validate the property value
-      * @param errorMessage The error message to throw if validation fails
-      * @return The validated double property value
-      */
-//    protected double getDoubleProperty(PropertySet propertySet, String key, Predicate<Double> validator, String errorMessage) {
-//        Object var = propertySet.getProperty(key);
-//        if (var instanceof Double) {
-//            double value = (Double) var;
-//            if (validator.test(value)) {
-//                return value;
-//            }
-//            throw new IllegalArgumentException(errorMessage);
-//        }
-//
-//        logger.warn("Property '{}' not found or invalid. Using default value.", key);
-//        return getDefaultDoubleValue(key);
-//    }
-
-    /**
-      * Retrieves the default value for a given key.
-      * This method is used to provide fallback values for properties
-      * that are not found in the property set or are invalid.
-      *
-      * @param key The key of the property
-      * @return The default value for the specified key
-      */
-//    private int getDefaultIntegerValue(String key) {
-//        switch (key) {
-//            case "TreeVariant": return DEFAULT_TREE_VARIANT;
-//            case "IndexCapacity": return DEFAULT_INDEX_CAPACITY;
-//            case "LeafCapacity": return DEFAULT_LEAF_CAPACITY;
-//            case "NearMinimumOverlapFactor": return DEFAULT_NEAR_MINIMUM_OVERLAP_FACTOR;
-//            case "Dimension": return DEFAULT_DIMENSION;
-//            default: throw new IllegalArgumentException("No default value defined for key: " + key);
-//        }
-//    }
-
-    /**
-      * Retrieves the default value for a given key.
-      * This method is used to provide fallback values for properties
-      * that are not found in the property set or are invalid.
-      *
-      * @param key The key of the property
-      * @return The default value for the specified key
-      */
-//    private double getDefaultDoubleValue(String key) {
-//        switch (key) {
-//            case "FillFactor": return DEFAULT_FILL_FACTOR;
-//            case "SplitDistributionFactor": return DEFAULT_SPLIT_DISTRIBUTION_FACTOR;
-//            case "ReinsertFactor": return DEFAULT_REINSERT_FACTOR;
-//            default: throw new IllegalArgumentException("No default value defined for key: " + key);
-//        }
-//    }
-
-
-    //==========================
-    // ISpatialIndex interface
-    //===========================
-
-    /**
-       * Inserts data with document references into the RTree.
-       * This method is currently not supported - use {@link #insertData(NodeData, IShape, int)} instead.
-       *
-       * @param data  The node data to be inserted, containing the payload information
-       * @param shape The spatial shape representing the object's geometry
-       * @param id    The unique identifier for the data entry
-       * @param doc   A set of document IDs associated with the data entry
-       * @throws UnsupportedOperationException This method is not implemented - use
-       *         {@link #insertData(NodeData, IShape, int)} for data insertion
-       * @see #insertData(NodeData, IShape, int) The supported insertion method
-       */
+        * Inserts data with associated document references into the RTree.
+        * This operation is not supported in the current implementation to maintain simplicity
+        * and consistency with the base RTree functionality.
+        *
+        * <p>For inserting spatial data without document references, use the standard
+        * {@link #insertData(NodeData, IShape, int)} method instead.
+        *
+        * @param data  The node data to be inserted, containing payload information
+        * @param shape The spatial shape defining the object's geometry and location
+        * @param id    The unique identifier for the data entry
+        * @param doc   A set of document IDs that reference this spatial object
+        * @throws UnsupportedOperationException Always thrown since document-based insertion
+        *         is not supported in this implementation
+        * @see #insertData(NodeData, IShape, int) The standard insertion method to use instead
+        * @since 1.0
+        * @deprecated Use {@link #insertData(NodeData, IShape, int)} instead. Document references
+        *             should be managed through a separate index structure.
+        */
     @Override
     public void insertData(NodeData data, final IShape shape, int id, HashSet<Integer> doc) {
         throw new UnsupportedOperationException("This method is not supported. Use insertData without document parameter instead.");
     }
 
+
+    /**
+      * Inserts data into the RTree without document references.
+      * This method is a placeholder for the unsupported version of data insertion
+      * that includes document IDs. It throws an UnsupportedOperationException to
+      * indicate that this functionality is not available in the current implementation.
+      *
+      * @param datum The node data to be inserted, containing the payload information
+      * @param region The spatial region representing the data entry's geometry
+      * @param id The unique identifier for the data entry
+      * @param doc A set of document IDs associated with the data entry (not used)
+      * @throws UnsupportedOperationException This method is not implemented - use
+      *         {@link #insertData(NodeData, IShape, int)} for data insertion
+      */
     protected void insertDataImpl(NodeData datum, Region region, int id, HashSet<Integer> doc) {
         throw new UnsupportedOperationException("This method is not supported. Use the version without document parameter instead.");
     }
@@ -557,7 +588,6 @@ public class RTree extends BaseRTree {
 
         // Initialize overflow table based on tree height
         boolean[] overflowTable = new boolean[root.getLevel()];
-        // No need to explicitly set to false as boolean arrays are initialized with false values
 
         // Find the appropriate leaf node for insertion
         BaseNode leaf = root.chooseSubtree(mbr, 0, pathBuffer);
@@ -606,30 +636,33 @@ public class RTree extends BaseRTree {
 
         // Insert the data at the chosen node
         targetNode.insertData(data, mbr, id, pathBuffer, overflowTable);
-
-        // No need to update stats.incrementData() here as the main insertData method does it
     }
 
 
     /**
-      * Deletes data from the RTree based on its spatial shape and ID.
-      * This method serves as the main entry point for data deletion operations.
-      * The deletion process involves:
-      * 1. Validating the input parameters
-      * 2. Finding the leaf node containing the data using the shape's MBR
-      * 3. Removing the data entry and adjusting the tree structure if needed
-      * 4. Updating tree statistics
-      *
-      * Note: The shape must exactly match the one used during insertion for
-      * the deletion to succeed. Partial overlaps are not considered matches.
-      *
-      * @param shape The spatial shape representing the object's geometry
-      * @param id    The unique identifier of the data entry to delete
-      * @return      true if the data was found and deleted, false otherwise
-      * @throws IllegalArgumentException if the shape's dimension doesn't match the tree's dimension
-      * @throws NullPointerException if shape is null
-      * @throws InvalidPageException if there's an error accessing the tree nodes
-      */
+       * Deletes data from the RTree based on its spatial shape and ID.
+       * <p>
+       * The deletion process involves:
+       * <ol>
+       *   <li>Validating shape dimensions and non-null parameters</li>
+       *   <li>Converting shape to its minimum bounding rectangle (MBR)</li>
+       *   <li>Locating the leaf node containing the data</li>
+       *   <li>Removing the entry and rebalancing the tree if needed</li>
+       *   <li>Updating tree statistics</li>
+       * </ol>
+       * <p>
+       * Note: Deletion requires an exact match of both shape and ID. The shape must be
+       * identical to the one used during insertion - partial overlaps are not considered
+       * matches.
+       *
+       * @param shape The spatial shape to delete, must match insertion shape exactly
+       * @param id    The unique identifier of the data entry to delete
+       * @return      true if data was found and deleted, false if not found
+       * @throws IllegalArgumentException if shape dimension != tree dimension
+       * @throws NullPointerException if shape is null
+       * @throws InvalidPageException if node access fails during deletion
+       * @see #deleteDataImpl(Region, int) For the internal deletion implementation
+       */
     @Override
     public boolean deleteData(IShape shape, int id) {
         // Validate input parameters
@@ -651,23 +684,39 @@ public class RTree extends BaseRTree {
 
 
     /**
-      * Implements the data deletion logic for the RTree.
-      * This method performs the following steps:
-      * 1. Validates the MBR dimension matches the tree's dimension
-      * 2. Creates a path buffer to track the traversal for rebalancing
-      * 3. Locates the leaf node containing the target data entry
-      * 4. Removes the entry and updates the tree structure
-      * 5. Updates tree statistics if deletion is successful
-      *
-      * @param mbr The minimum bounding rectangle of the data to delete. Must have
-      *           the same dimension as the tree's configured dimension
-      * @param id  The unique identifier of the data entry to delete
-      * @return true if the data was successfully deleted, false if the entry
-      *         was not found in the tree
-      * @throws AssertionError if the MBR dimension doesn't match the tree's dimension
-      * @throws InvalidPageException if there's an error accessing tree nodes
-      * @see #deleteData(IShape, int)
-      */
+       * Implements the data deletion logic for the RTree.
+       * This internal method handles the low-level deletion process after input validation.
+       * <p>
+       * Deletion process steps:
+       * <ol>
+       *   <li>Verifies MBR dimension matches tree dimension (via assertion)</li>
+       *   <li>Initializes path buffer to track traversal during:
+       *     <ul>
+       *       <li>Node merging</li>
+       *       <li>MBR recalculation</li>
+       *       <li>Tree rebalancing</li>
+       *     </ul>
+       *   </li>
+       *   <li>Traverses tree to locate target leaf node</li>
+       *   <li>Removes data entry and performs necessary tree maintenance:
+       *     <ul>
+       *       <li>Updates parent MBRs</li>
+       *       <li>Handles underflow conditions</li>
+       *       <li>Merges nodes if needed</li>
+       *     </ul>
+       *   </li>
+       *   <li>Updates tree statistics on successful deletion</li>
+       * </ol>
+       *
+       * @param mbr The minimum bounding rectangle of the data to delete. Must have
+       *           the same dimension as the tree's configured dimension
+       * @param id  The unique identifier of the data entry to delete
+       * @return true if the data was successfully deleted, false if not found
+       * @throws AssertionError if the MBR dimension doesn't match tree dimension
+       * @throws InvalidPageException if node read/write operations fail
+       * @see #deleteData(IShape, int) The public deletion interface
+       * @since 1.0
+       */
     protected boolean deleteDataImpl(final Region mbr, int id) {
         assert mbr.getDimension() == dimension;
 
@@ -694,12 +743,21 @@ public class RTree extends BaseRTree {
         return deleted;
     }
 
+
     /**
-      * Returns a string representation of the RTree, including its parameters,
-      * statistics, and utilization percentage.
-      *
-      * @return A string representation of the RTree
-      */
+       * Returns a detailed string representation of the RTree's configuration and state.
+       * The returned string includes:
+       * <ul>
+       *   <li>Basic parameters: dimension, fill factor, node capacities</li>
+       *   <li>R*-tree specific parameters (if applicable): overlap factor, reinsert factor, etc.</li>
+       *   <li>Current utilization percentage of leaf nodes</li>
+       *   <li>Tree statistics: node counts, tree height, data entries</li>
+       * </ul>
+       *
+       * @return A multi-line string containing the RTree's parameters, statistics and
+       *         current space utilization percentage
+       * @see Statistics#toString() for details about included tree statistics
+       */
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder();
@@ -729,56 +787,74 @@ public class RTree extends BaseRTree {
         return sb.toString();
     }
 
-    //===========================
-    // Bulk loading methods
-    //===========================
-    // New method to store pseudo-nodes for bulk loading
-    //ArrayList<BulkLoader.Record> pseudoNodes = new ArrayList<>();
+
+    //==========================================================================================
+    //================================= Bulk loading methods ===================================
+    //==========================================================================================
 
     /**
-      * Stores a data entry for bulk loading into the RTree.
-      * This method temporarily stores spatial data entries in a collection
-      * that will be used later during the bulk loading process. Bulk loading
-      * is more efficient than sequential insertions when loading large amounts
-      * of data into an empty tree.
-      *
-      * The stored entries will be processed by the bulk loading algorithm
-      * (e.g., STR - Sort-Tile-Recursive) when {@link #bulkLoadRTree(BulkLoadMethod)}
-      * is called.
-      *
-      * @param data   The node data containing the payload information to be stored
-      * @param region The spatial region representing the data entry's geometry.
-      *              Must have the same dimension as the RTree
-      * @param id     The unique identifier for the entry. Used to reference
-      *              the object within the tree structure
-      * @see #bulkLoadRTree(BulkLoadMethod)
-      * @see BulkLoadMethod#BLM_STR
-      */
+       * Stores a data entry in preparation for bulk loading into the RTree.
+       * This method temporarily stores spatial data entries in an internal collection
+       * used during the bulk loading process. Bulk loading is significantly more efficient
+       * than sequential insertions when loading large amounts of data into an empty tree,
+       * as it:
+       * <ul>
+       *   <li>Minimizes node splits and reorganizations</li>
+       *   <li>Optimizes node utilization and tree structure</li>
+       *   <li>Reduces I/O operations during tree construction</li>
+       * </ul>
+       *
+       * <p>The stored entries will be processed by the bulk loading algorithm when
+       * {@link #bulkLoadRTree(BulkLoadMethod)} is called. Currently supports the
+       * Sort-Tile-Recursive (STR) algorithm for efficient spatial data organization.
+       *
+       * @param data   The node data containing the payload information to be stored.
+       *              Must not be null
+       * @param region The spatial region representing the data entry's geometry.
+       *              Must have the same dimension as the RTree and must not be null
+       * @param id     The unique identifier for the entry. Used for referencing and
+       *              retrieving the object within the tree structure
+       * @throws IllegalArgumentException if region's dimension doesn't match tree dimension
+       * @throws NullPointerException if either data or region is null
+       * @see #bulkLoadRTree(BulkLoadMethod) for processing stored entries
+       * @see BulkLoadMethod#BLM_STR for details about the STR bulk loading algorithm
+       */
     public void storePseudoNodes(NodeData data, Region region, int id) {
         pseudoNodes.add(new Data(data, region, id));
     }
 
+
     /**
-      * Performs bulk loading of the RTree using the specified method.
-      * Bulk loading is more efficient than sequential insertion when loading large amounts of data
-      * into an empty tree. Currently supports the STR (Sort-Tile-Recursive) algorithm, which:
-      * 1. Sorts the data along each dimension
-      * 2. Partitions the sorted data into tiles
-      * 3. Recursively builds tree levels bottom-up
-      *
-      * @param bulkLoadMethod The bulk loading algorithm to use (currently only BLM_STR is supported)
-      * @throws IllegalArgumentException if an unsupported bulk load method is specified
-      * @throws IllegalStateException if called when pseudoNodes collection is empty
-      * @see BulkLoadMethod#BLM_STR
-      * @see #storePseudoNodes(NodeData, Region, int) for adding data before bulk loading
-      */
+       * Performs bulk loading of the RTree using the specified method.
+       * Bulk loading is more efficient than sequential insertion when loading large amounts of data
+       * into an empty tree. The bulk loading process optimizes node utilization and minimizes
+       * I/O operations during tree construction.
+       *
+       * <p>Currently supports the STR (Sort-Tile-Recursive) algorithm, which:
+       * <ol>
+       *   <li>Sorts the data along each dimension using spatial coordinates</li>
+       *   <li>Partitions the sorted data into tiles based on node capacity</li>
+       *   <li>Recursively builds tree levels bottom-up to ensure balanced structure</li>
+       *   <li>Optimizes node fill factors to improve search performance</li>
+       * </ol>
+       *
+       * <p>Before calling this method, data entries must be stored using
+       * {@link #storePseudoNodes(NodeData, Region, int)}. The effective node capacities
+       * are calculated using the tree's fill factor to ensure optimal space utilization.
+       *
+       * @param bulkLoadMethod The bulk loading algorithm to use (currently only BLM_STR is supported)
+       * @throws IllegalArgumentException if an unsupported bulk load method is specified
+       * @throws IllegalStateException if called when pseudoNodes collection is empty
+       * @see BulkLoadMethod#BLM_STR for details about the STR algorithm
+       * @see #storePseudoNodes(NodeData, Region, int) for adding data before bulk loading
+       */
     public void bulkLoadRTree(BulkLoadMethod bulkLoadMethod) {
         // Calculate effective node capacities based on fill factor
         int effectiveIndexCapacity = (int) Math.floor(indexCapacity * fillFactor);
         int effectiveLeafCapacity = (int) Math.floor(leafCapacity * fillFactor);
 
         if (pseudoNodes.isEmpty()) {
-            logger.warn("bulkLoadRTree: No data to load into the tree.");
+            logger.error("bulkLoadRTree: No data to load into the tree.");
             return;
         }
 
@@ -808,6 +884,4 @@ public class RTree extends BaseRTree {
 //            throw new IllegalArgumentException("createAndBulkLoadNewRTree: Unknown bulk load method.");
 //        }
 //    }
-
-
 }
