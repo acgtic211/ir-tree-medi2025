@@ -708,7 +708,7 @@ public abstract class BaseRTree implements ISpatialIndex {
      * @see IStatistics
      */
     public IStatistics getStatistics() {
-        return stats.clone();
+        return stats;
     }
 
 
