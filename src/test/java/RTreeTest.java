@@ -136,6 +136,85 @@ public class RTreeTest {
     }
 
     @Test
+    void testDeleteDataFromNonRootLeafNode() {
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+        int leafCapacity = (Integer) propertySet.getProperty("LeafCapacity"); // Should be 6 from setUp
+
+        // Insert items to cause splits and ensure tree height > 1
+        // With LeafCapacity = 6, inserting 7 items will cause a split.
+        int numItemsToInsert = leafCapacity + 1; // e.g., 7 items
+        List<Region> insertedRegions = new ArrayList<>();
+        List<Integer> insertedIds = new ArrayList<>();
+
+        for (int i = 0; i < numItemsToInsert; i++) {
+            Region region = new Region(new double[]{i, i}, new double[]{i + 0.5, i + 0.5});
+            int id = i + 1; // IDs 1 to numItemsToInsert
+            rtree.insertData(null, region, id);
+            insertedRegions.add(region);
+            insertedIds.add(id);
+        }
+
+        assertEquals(numItemsToInsert, rtree.getStatistics().getNumberOfData(), "Initial data count should be " + numItemsToInsert);
+        assertTrue(rtree.getStatistics().getTreeHeight() > 1, "Tree height should be greater than 1 after " + numItemsToInsert + " insertions.");
+        assertTrue(rtree.isIndexValid(), "RTree should be valid after initial insertions.");
+
+        // Identify an item to delete (e.g., the middle item, ID 4 if numItemsToInsert is 7)
+        int idToDelete = (numItemsToInsert / 2) + 1; // e.g., ID 4 for 7 items
+        Region shapeToDelete = null;
+        for(int i=0; i<insertedIds.size(); ++i){
+            if(insertedIds.get(i) == idToDelete){
+                shapeToDelete = insertedRegions.get(i);
+                break;
+            }
+        }
+        assertNotNull(shapeToDelete, "Shape to delete should be found among inserted regions.");
+
+        long initialDataCount = rtree.getStatistics().getNumberOfData();
+
+        // Delete the item
+        boolean deleted = rtree.deleteData(shapeToDelete, idToDelete);
+        assertTrue(deleted, "deleteData should return true for an existing item in a non-root leaf.");
+        assertTrue(rtree.isIndexValid(), "RTree should be valid after deletion.");
+        assertEquals(initialDataCount - 1, rtree.getStatistics().getNumberOfData(), "Data count should decrease by one after deletion.");
+
+        TestVisitor visitor = new TestVisitor();
+        Point queryPointForDeletedItem = new Point(new double[]{shapeToDelete.getLow(0) + 0.1, shapeToDelete.getLow(1) + 0.1});
+
+        // Verify the deleted item is not found
+        rtree.pointLocationQuery(queryPointForDeletedItem, visitor);
+        assertFalse(visitor.visitedDataIds.contains(idToDelete), "Deleted item (ID: " + idToDelete + ") should not be found.");
+        visitor.reset();
+
+        // Verify other items are still present
+        // Check first item
+        int firstId = insertedIds.get(0);
+        Region firstRegion = insertedRegions.get(0);
+        Point queryPointForFirstItem = new Point(new double[]{firstRegion.getLow(0) + 0.1, firstRegion.getLow(1) + 0.1});
+        rtree.pointLocationQuery(queryPointForFirstItem, visitor);
+        assertTrue(visitor.visitedDataIds.contains(firstId), "First item (ID: " + firstId + ") should still be found.");
+        visitor.reset();
+
+        // Check last item
+        int lastId = insertedIds.get(insertedIds.size() - 1);
+        Region lastRegion = insertedRegions.get(insertedRegions.size()-1);
+        Point queryPointForLastItem = new Point(new double[]{lastRegion.getLow(0) + 0.1, lastRegion.getLow(1) + 0.1});
+        rtree.pointLocationQuery(queryPointForLastItem, visitor);
+        assertTrue(visitor.visitedDataIds.contains(lastId), "Last item (ID: " + lastId + ") should still be found.");
+        visitor.reset();
+
+        // Verify all remaining items with a broad intersection query
+        Region encompassingQuery = new Region(new double[]{-1,-1}, new double[]{numItemsToInsert + 1.0, numItemsToInsert + 1.0});
+        rtree.intersectionQuery(encompassingQuery, visitor);
+        assertEquals(initialDataCount - 1, visitor.visitedDataIds.size(), "Intersection query should find all remaining items.");
+        assertFalse(visitor.visitedDataIds.contains(idToDelete), "Deleted item should not be in the results of the broad query.");
+        for (int id : insertedIds) {
+            if (id != idToDelete) {
+                assertTrue(visitor.visitedDataIds.contains(id), "Item " + id + " should be present in broad query results.");
+            }
+        }
+    }
+
+    @Test
     void testPointLocationQuery() {
         RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
         Region r1 = new Region(new double[]{0,0}, new double[]{1,1});

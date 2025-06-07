@@ -13,6 +13,8 @@ import org.ual.querytype.SKNNQuery;
 import org.ual.spatialindex.parameters.Dataset;
 import org.ual.spatialindex.parameters.ParametersFactory;
 import org.ual.spatialindex.rtree.Statistics;
+import org.ual.spatialindex.rtreebase.BaseLeaf;
+import org.ual.spatialindex.rtreebase.BaseNode;
 import org.ual.spatialindex.spatialindex.*;
 import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.spatialindex.storage.HashMapDocumentStore;
@@ -131,6 +133,97 @@ class DIRTreeTest {
         assertNotNull(stats, "Statistics object should not be null.");
         assertTrue(stats.getNumberOfNodes() > 0, "Tree should contain nodes.");
         // More specific structural checks can be added if IRTree exposes relevant details
+    }
+
+    @Test
+    void testDeleteDataFromLeafNode() {
+        // 1. Setup: Tree is already set up by @BeforeEach with sample data.
+
+        // 2. Identify data to delete
+        int idToDelete = 2; // DocID 2: Point(15,25), Text {102, 103}
+        IShape shapeToDelete = sampleSpatialObjects.get(idToDelete);
+        assertNotNull(shapeToDelete, "Shape for ID " + idToDelete + " should exist in sample data.");
+
+        // In this test setup, docSet for an individual object is a HashSet containing its own ID.
+        HashSet<Integer> docSetToDelete = tree.getDocumentStore().readSet(idToDelete);
+        assertNotNull(docSetToDelete, "Document set for ID " + idToDelete + " should exist.");
+        assertFalse(docSetToDelete.isEmpty(), "Document set for deletion should not be empty.");
+
+        long initialDataCount = tree.getStatistics().getNumberOfData();
+        assertTrue(initialDataCount > 0, "Tree should have data before deletion.");
+        log.info("Initial data count: {}", initialDataCount);
+        log.info("Attempting to delete item with ID: {}, MBR: {}, DocSet: {}", idToDelete, shapeToDelete.getMBR(), docSetToDelete);
+
+
+        // 3. Find the leaf node containing the data
+        BaseNode rootNode = tree.readNode(tree.getRootIdentifier());
+        assertNotNull(rootNode, "Root node should not be null.");
+
+        Stack<Integer> pathBuffer = new Stack<>();
+        // findLeaf populates pathBuffer with the path to the leaf (excluding the leaf itself)
+        BaseLeaf leafNode = rootNode.findLeaf(shapeToDelete.getMBR(), idToDelete, pathBuffer);
+
+        assertNotNull(leafNode, "Leaf node containing the data to delete (ID: " + idToDelete + ") should be found.");
+        assertTrue(leafNode.isLeaf(), "Node found should be a leaf node.");
+        log.info("Found leaf node {} to delete item from. Path to leaf: {}", leafNode.getIdentifier(), pathBuffer);
+
+
+        // Pre-deletion check: Verify the item is in this leaf
+        boolean foundInLeafBeforeDelete = false;
+        for (int i = 0; i < leafNode.getChildrenCount(); i++) {
+            if (leafNode.getChildIdentifier(i) == idToDelete &&
+                leafNode.getDataMBR(i).equals(shapeToDelete.getMBR()) &&
+                leafNode.getChildDocumentSet(i) != null &&
+                leafNode.getChildDocumentSet(i).equals(docSetToDelete)) {
+                foundInLeafBeforeDelete = true;
+                break;
+            }
+        }
+        assertTrue(foundInLeafBeforeDelete, "Data to delete (ID: " + idToDelete + ") must be present in the identified leaf node before deletion.");
+        log.info("Item confirmed in leaf {} before deletion.", leafNode.getIdentifier());
+
+        // 4. Call deleteData on the leaf node
+        leafNode.deleteData(idToDelete, pathBuffer, docSetToDelete);
+        log.info("Called deleteData on leaf node {}.", leafNode.getIdentifier());
+
+
+        // 5. Verify deletion
+        // 5.1 Check statistics
+        long finalDataCount = tree.getStatistics().getNumberOfData();
+        log.info("Final data count: {}", finalDataCount);
+        assertEquals(initialDataCount - 1, finalDataCount, "Number of data items should decrease by one after deletion.");
+
+        // 5.2 Try to find the deleted item again using a boolean range query
+        ArrayList<Integer> keywordsFromDeletedDoc = sampleTextualObjects.get(idToDelete); // Should be {102, 103}
+        assertNotNull(keywordsFromDeletedDoc, "Keywords for deleted document should exist in sample data.");
+        assertFalse(keywordsFromDeletedDoc.isEmpty(), "Keywords list for deleted document should not be empty.");
+
+        Point queryPointForDeleted = (Point) shapeToDelete; // Query at the exact location of the deleted item
+        // Use a query that would have uniquely identified the deleted item by its keywords and location
+        SKNNQuery sknnQueryForDeleted = new SKNNQuery(9998, queryPointForDeleted, keywordsFromDeletedDoc);
+        float queryRadius = 0.1f; // Small radius to ensure specificity
+
+        log.info("Querying for deleted item: ID {}, Keywords {}, Location {}, Radius {}", idToDelete, keywordsFromDeletedDoc, queryPointForDeleted, queryRadius);
+        List<SKNNQuery.Result> resultsAfterDelete = tree.booleanRangeQuery(documentIndex, sknnQueryForDeleted, queryRadius);
+
+        boolean deletedItemFoundAfterDelete = false;
+        for (SKNNQuery.Result result : resultsAfterDelete) {
+            if (result.id == idToDelete) {
+                // Check if the found item's MBR matches the deleted item's MBR
+                // This is an additional check, as booleanRangeQuery primarily matches on keywords and spatial range.
+                // To get the MBR of result.id, we'd need another lookup, which might be complex here.
+                // Relying on the specific keywords and tight radius should be sufficient.
+                deletedItemFoundAfterDelete = true;
+                log.warn("Deleted item (ID: {}) was unexpectedly found by booleanRangeQuery after deletion.", idToDelete);
+                break;
+            }
+        }
+        assertFalse(deletedItemFoundAfterDelete, "Deleted item (ID: " + idToDelete + ") should not be found by booleanRangeQuery after deletion.");
+        log.info("Deleted item (ID: {}) was not found by booleanRangeQuery, as expected.", idToDelete);
+
+        // 5.3 Validate tree structure
+        assertTrue(tree.validateDocumentStructure(), "Tree document structure should be valid after deletion and potential rebalancing.");
+        log.info("Tree document structure validated successfully after deletion.");
     }
 
     @Test
