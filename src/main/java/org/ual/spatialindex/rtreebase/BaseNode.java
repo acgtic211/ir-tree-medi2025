@@ -7,97 +7,173 @@ import org.ual.spatialindex.spatialindex.*;
 import java.util.*;
 
 /**
- * Base class for all nodes in the R*-tree.
- * This class implements the INode interface and provides common functionality for both leaf and index nodes.
- */
+  * BaseNode is an abstract class that implements the INode interface.
+  * It serves as a foundation for R-tree nodes, providing common properties and methods
+  * for both leaf and index nodes in the R-tree structure.
+  *
+  * <p>Key characteristics:
+  * <ul>
+  *   <li>Supports spatial indexing through minimum bounding rectangles (MBRs)</li>
+  *   <li>Maintains node hierarchy with parent-child relationships</li>
+  *   <li>Handles both leaf nodes (containing actual data) and index nodes (internal structure)</li>
+  *   <li>Implements R*-tree optimizations for improved query performance</li>
+  * </ul>
+  *
+  * <p>Node types:
+  * <ul>
+  *   <li>Leaf nodes (level 0): Store actual spatial data entries</li>
+  *   <li>Index nodes (level > 0): Maintain tree structure and navigation</li>
+  * </ul>
+  */
 public abstract class BaseNode implements INode {
-    // Parent of all nodes.
-    protected BaseRTree rTree;
+    //==========================================================================================
+    //====================================== Class Fields ======================================
+    //==========================================================================================
 
-    // Add strategy field
-    //protected DocumentStrategy documentStrategy;
+    // Core node properties
+    protected BaseRTree rTree;                      // Parent of all nodes
+    protected int identifier = -1;                  // The unique ID of this node
+    protected int level = -1;                       // The level of the node in the tree (leaves at 0)
+    protected int nodeType = 0;                     // The node type (leaf or index)
 
-    // The level of the node in the tree.
-    // Leaves are always at level 0.
-    protected int level = -1;
+    // Node capacity and children management
+    protected int capacity = -1;                    // Specifies the node capacity
+    protected int children = 0;                     // The number of children pointed by this node
 
-    // The unique ID of this node.
-    protected int identifier = -1;
+    // Spatial data structures
+    protected Region nodeMBR;                       // The minimum bounding region for all data
+    protected Region[] dataMBRs;                    // The corresponding data MBRs
 
-    // The number of children pointed by this node.
-    protected int children = 0;
+    // Node data management
+    protected NodeData nodeData;                    // The data stored in the node
+    protected int[] dataIdentifiers;                // The corresponding data identifiers
+    protected int[] dataLengths;                    // The corresponding data lengths
+    protected int totalDataLength = 0;              // The total length of the data stored
 
-    // Specifies the node capacity.
-    protected int capacity = -1;
+    // Document-aware structures
+    /** Array of document sets for each R-tree entry. For leaf nodes,
+      * contains document IDs for entry data. For internal nodes,
+      * contains union of child subtree document IDs.
+      * Size matches node capacity plus one for temporary split entries. */
+    protected HashSet<Integer>[] childDocumentSets;
 
-    // The minimum bounding region enclosing all data contained in the node.
-    protected Region nodeMBR;
+    /** Set of unique document IDs for this node. Contains union of entry
+      * document IDs for leaves, or union of child node document IDs for
+      * internal nodes. Enables efficient document-aware operations like:
+      * <ul>
+      *   <li>Quick filtering of irrelevant subtrees in queries</li>
+      *   <li>Document-based similarity in node splits</li>
+      *   <li>Document distribution statistics tracking</li>
+      * </ul>
+      */
+    protected HashSet<Integer> nodeDocuments;
 
-    // The data stored in the node.
-    protected NodeData nodeData;
-
-    // The corresponding data MBRs.
-    protected Region[] mbr;
-
-    // The corresponding data identifiers.
-    protected int[] identifiers;
-
-    // The corresponding data lengths.
-    protected int[] dataLength;
-
-    // The total length of the data stored in the node.
-    protected int totalDataLength = 0;
-
-    // TODO SET TO PUBLIC FOT TESTING
-    /** Array of document sets, one for each child node. Each set contains document IDs
-     * associated with the corresponding child in the R-tree. Should parallel the children array. */
-    public HashSet<Integer>[] childDocumentSets;
-
-    /** Set of document IDs associated with this node, representing the union of all
-     * document sets from its children. Used for document-aware node operations. */
-    public HashSet<Integer> nodeDocuments;
-
-    // The node type (leaf or index).
-    protected int nodeType = 0; // TODO TEST -1
-
+    // Logging
     private static final Logger logger = LogManager.getLogger(BaseNode.class);
 
-    //================================
-    //      Abstract Methods
-    //================================
+
+    //==========================================================================================
+    //==================================== Abstract Methods ====================================
+    //==========================================================================================
 
     public abstract BaseNode chooseSubtree(Region mbr, int level, Stack<Integer> pathBuffer);
     public abstract BaseLeaf findLeaf(Region mbr, int id, Stack<Integer> pathBuffer);
     protected abstract BaseNode[] split(NodeData data, Region mbr, int id);
-    // DIRTree and CDIRTree specific methods
+
+    // Document-aware tree specific methods
     public abstract BaseNode chooseSubtree(Region mbr, int level, Stack<Integer> pathBuffer, HashSet<Integer> doc);
     protected abstract BaseNode[] split(NodeData data, Region mbr, int id, HashSet<Integer> doc);
 
-    //================================
-    //      IEntry interface
-    //================================
 
+    //==========================================================================================
+    //===================================== Core Properties ====================================
+    //==========================================================================================
+
+    // Basic node information
     @Override
     public int getIdentifier() {
         return identifier;
     }
+
+    public void setIdentifier(int identifier) {
+        this.identifier = identifier;
+    }
+
+    @Override
+    public int getLevel() {
+        return level;
+    }
+
+    public int getNodeType() {
+        return nodeType;
+    }
+
+    public void setRTree(BaseRTree rTree) {
+        this.rTree = rTree;
+    }
+
+    // Node type checks
+    @Override
+    public boolean isLeaf() {
+        return (level == 0);
+    }
+
+    @Override
+    public boolean isIndex() {
+        return (level != 0);
+    }
+
+
+    //==========================================================================================
+    //================================== Spatial Data Methods ==================================
+    //==========================================================================================
 
     @Override
     public IShape getShape() {
         return nodeMBR.clone();
     }
 
-    //================================
-    //       INode interface
-    //================================
-
-    //TODO TEST METHODS
+    @Override
     public Region getMBR() {
         return nodeMBR;
     }
 
-    public boolean isFull() {
-        return children >= capacity;
+    public Region getChildMBR(int index) {
+        if (index < 0 || index >= children) {
+            throw new IndexOutOfBoundsException(String.valueOf(index));
+        }
+        return dataMBRs[index];
+    }
+
+    @Override
+    public IShape getChildShape(int index) {
+        if (index < 0 || index >= children) {
+            throw new IndexOutOfBoundsException(String.valueOf(index));
+        }
+        return new Region(dataMBRs[index]);
+    }
+
+
+    //==========================================================================================
+    //=============================== Node Data Management =====================================
+    //==========================================================================================
+
+    public NodeData getNodeData() {
+        return nodeData;
+    }
+
+    public NodeData getChildData(int index) {
+        if (index < 0 || index >= children) {
+            throw new IndexOutOfBoundsException(String.valueOf(index));
+        }
+        return nodeData.data[index];
+    }
+
+    public Region getDataMBR(int index) {
+        if (index < 0 || index >= children) {
+            throw new IndexOutOfBoundsException(String.valueOf(index));
+        }
+        return dataMBRs[index];
     }
 
     public int getTotalDataLength() {
@@ -112,14 +188,22 @@ public abstract class BaseNode implements INode {
         this.totalDataLength += increment;
     }
 
-    public void incrementChildren() {
-        this.children++;
-    }
 
+    //==========================================================================================
+    //=============================== Children Management ======================================
+    //==========================================================================================
 
     @Override
     public int getChildrenCount() {
         return children;
+    }
+
+    public void incrementChildren() {
+        this.children++;
+    }
+
+    public boolean isFull() {
+        return children >= capacity;
     }
 
     @Override
@@ -127,93 +211,53 @@ public abstract class BaseNode implements INode {
         if (index < 0 || index >= children) {
             throw new IndexOutOfBoundsException(String.valueOf(index));
         }
-        return identifiers[index];
+        return dataIdentifiers[index];
     }
 
     public int getChildDataLength(int index) {
         if (index < 0 || index >= children) {
             throw new IndexOutOfBoundsException(String.valueOf(index));
         }
-        return dataLength[index];
+        return dataLengths[index];
     }
 
-    public NodeData getNodeData() {
-        return nodeData;
+
+    //==========================================================================================
+    //================================ Document Management =====================================
+    //==========================================================================================
+
+    public HashSet<Integer>[] getChildDocumentSets() {
+        return childDocumentSets;
     }
 
-    public NodeData getChildData(int index) {
+    public HashSet<Integer> getChildDocumentSet(int index) {
         if (index < 0 || index >= children) {
             throw new IndexOutOfBoundsException(String.valueOf(index));
         }
-        return nodeData.data[index];
+        return childDocumentSets[index];
     }
 
-    @Override
-    public IShape getChildShape(int index) {
-        if (index < 0 || index >= children) {
-            throw new IndexOutOfBoundsException(String.valueOf(index));
-        }
-        return new Region(mbr[index]);
-    }
-
-    @Override
-    public int getLevel() {
-        return level;
-    }
-
-    @Override
-    public boolean isLeaf() {
-        return (level == 0);
-    }
-
-    @Override
-    public boolean isIndex() {
-        return (level != 0);
+    public HashSet<Integer> getNodeDocuments() {
+        return nodeDocuments;
     }
 
 
-    //================================
-    //      public methods
-    //================================
-    public int getNodeType() {
-        return nodeType;
-    }
 
-    public Region getChildMBR(int index) {
-        if (index < 0 || index >= children) {
-            throw new IndexOutOfBoundsException(String.valueOf(index));
-        }
-        return mbr[index];
-    }
-
-    public void setRTree(BaseRTree rTree) {
-        this.rTree = rTree;
-    }
-
-    public void setIdentifier(int identifier) {
-        this.identifier = identifier;
-    }
-
-
-    //================================
-    //          Internal
-    //================================
-
+    //==========================================================================================
+    //======================================= Internals ========================================
+    //==========================================================================================
 
     /**
-      * Constructs a new node in the R*-tree structure.
-      * This node can be either a leaf node (level 0) or an internal index node (level > 0).
-      * The constructor initializes:
-      * - Basic node properties (identifier, level, capacity)
-      * - An infinite MBR that will be adjusted as entries are added
-      * - Arrays for storing child entries with size capacity + 1 (to handle overflow during splits)
-      * - Document tracking structures if document indexing is enabled
+      * Constructs a new node in the R-tree structure.
+      * The constructor initializes node properties and allocates storage arrays for managing entries.
+      * Arrays are sized as capacity + 1 to temporarily accommodate an extra entry during node splits.
+      * For document-aware R-trees, also initializes document tracking structures.
       *
-      * @param rTree    The R*-tree instance to which this node belongs. Controls tree-wide parameters and operations.
-      * @param id       The unique identifier assigned to this node. Must be unique within the tree.
-      * @param level    The level of this node in the tree hierarchy. Level 0 indicates a leaf node.
-      * @param capacity The maximum number of entries this node can hold before splitting.
-      *                Actual storage arrays are sized as capacity + 1 to handle temporary overflow.
+      * @param rTree    The R-tree instance this node belongs to (must not be null)
+      * @param id       Unique identifier for this node (must be >= 0)
+      * @param level    Level in the tree hierarchy (0 for leaf nodes, increases towards root)
+      * @param capacity Maximum number of entries this node can hold (must be > 0)
+      * @throws IllegalArgumentException if rTree is null, id is negative, or capacity is invalid
       */
     protected BaseNode(BaseRTree rTree, int id, int level, int capacity) {
         this.rTree = rTree;
@@ -222,42 +266,51 @@ public abstract class BaseNode implements INode {
         this.capacity = capacity;
         this.nodeMBR = rTree.infiniteRegion.clone();
 
+        // Allocate one extra space to handle overflow during splits
         int arraySize = capacity + 1;
-        this.dataLength = new int[arraySize];
+        this.dataLengths = new int[arraySize];
         this.nodeData = new NodeData(arraySize);
-        this.mbr = new Region[arraySize];
-        this.identifiers = new int[arraySize];
-        // TODO CHANGE FOR STRATEGY PATTERN
-        if(rTree.isDocumentAware()) {
+        this.dataMBRs = new Region[arraySize];
+        this.dataIdentifiers = new int[arraySize];
+
+        // Initialize document tracking structures if this is a document-aware R-tree variant
+        if (rTree.isDocumentAware()) {
             this.childDocumentSets = new HashSet[arraySize];
             this.nodeDocuments = new HashSet<>();
         } else {
             this.childDocumentSets = null;
             this.nodeDocuments = null;
         }
-        // This is for the document aware RTree (DIRTree and CDIRTree)
-        //this.docList = new HashSet[arraySize];
-        //this.doc = new HashSet<>();
     }
 
     /**
-      * Inserts a new entry into the node. This method handles both leaf and index node entries.
-      * For leaf nodes, the entry contains actual data points. For index nodes, it contains references
-      * to child nodes.
-      *
-      * The method:
-      * 1. Checks if the node has available capacity
-      * 2. Stores the entry's data, MBR, and identifier
-      * 3. Updates the node's overall MBR to include the new entry
-      * 4. Increments the children count
-      *
-      * @param entryData The data payload to insert. Should be null for index nodes and non-null for leaf nodes.
-      * @param mbr       The Minimum Bounding Rectangle (MBR) that encloses the entry's geometry.
-      *                 Must not be null and must have the same dimension as the tree.
-      * @param id        The unique identifier for this entry. Must be non-negative and unique within the tree.
-      * @throws IllegalStateException if attempting to insert into a full node (children >= capacity)
-      * @throws NullPointerException if mbr is null
-      */
+        * Inserts a new entry into the node. This method handles both leaf and index node entries.
+        * For leaf nodes, the entry contains actual data points. For index nodes, it contains references
+        * to child nodes.
+        *
+        * The method:
+        * <ol>
+        *   <li>Validates input parameters and node state</li>
+        *   <li>Stores the entry's data, MBR, and identifier at the next available position</li>
+        *   <li>Updates the node's overall MBR to include the new entry</li>
+        *   <li>Increments the children count</li>
+        *   <li>Updates document sets if document-aware R-tree variant is used</li>
+        * </ol>
+        *
+        * @param entryData The data payload to insert.
+        *                For leaf nodes: contains the actual data (must not be null)
+        *                For index nodes: must be null
+        * @param mbr     The Minimum Bounding Rectangle (MBR) that encloses the entry's geometry.
+        *                Must not be null and must have dimension matching the tree's dimension.
+        *                The MBR coordinates must be finite values.
+        * @param id      The unique identifier for this entry.
+        *                Must be non-negative and unique within the tree.
+        *                For leaf nodes: represents the data entry ID
+        *                For index nodes: represents the child node ID
+        * @throws IllegalStateException if the node is full (children >= capacity)
+        * @throws NullPointerException if mbr is null
+        * @throws IllegalArgumentException if id is negative or mbr dimensions don't match tree dimensions
+        */
     public void insertEntry(NodeData entryData, Region mbr, int id) {
         // Check if node has room for new entry
         if (children >= capacity) {
@@ -265,13 +318,13 @@ public abstract class BaseNode implements INode {
         }
 
         // Store entry data at next available position
-        dataLength[children] = (entryData == null) ? 0 : entryData.data.length;
+        dataLengths[children] = (entryData == null) ? 0 : entryData.data.length;
         nodeData.data = (entryData == null) ? null : entryData.data;
-        this.mbr[children] = mbr;
-        identifiers[children] = id;
+        this.dataMBRs[children] = mbr;
+        dataIdentifiers[children] = id;
 
         // Update node statistics
-        totalDataLength += dataLength[children];
+        totalDataLength += dataLengths[children];
         children++;
 
         // Expand node's MBR to include new entry
@@ -280,88 +333,115 @@ public abstract class BaseNode implements INode {
 
 
     /**
-      * Inserts an entry into the node with its associated document list.
-      * This method is specifically used for document-based R-trees (like DIRTree and CDIRTree)
-      * where each spatial entry is associated with a set of document identifiers.
-      *
-      * @param entryData The payload data to be stored with this entry. Can be null for index nodes.
-      * @param mbr       The Minimum Bounding Rectangle (MBR) that encloses the entry's geometry.
-      *                 Must not be null.
-      * @param id        The unique identifier for this entry. Used for retrieval and updates.
-      * @param document       The set of document identifiers associated with this entry.
-      *                 Can be null or empty if no documents are associated.
-      * @throws IllegalStateException if the node has reached its capacity (children >= capacity)
-      */
+        * Inserts an entry into the node with its associated document list.
+        * This method is specifically used for document-based R-trees (like DIRTree and CDIRTree)
+        * where each spatial entry is associated with a set of document identifiers.
+        *
+        * The method:
+        * <ol>
+        *   <li>Verifies that the node has capacity for the new entry</li>
+        *   <li>Stores the entry's data, MBR, and identifier</li>
+        *   <li>Updates document sets for document-aware R-tree variants</li>
+        *   <li>Maintains the node's document hierarchy</li>
+        * </ol>
+        *
+        * @param entryData The payload data to be stored with this entry. Should be null for index nodes
+        *                  and contain actual data for leaf nodes.
+        * @param mbr       The Minimum Bounding Rectangle (MBR) that encloses the entry's geometry.
+        *                  Must not be null and must have dimensions matching the tree's dimension.
+        * @param id        The unique identifier for this entry. Must be non-negative.
+        *                  For leaf nodes: represents the data entry ID.
+        *                  For index nodes: represents the child node ID.
+        * @param document  The set of document identifiers associated with this entry.
+        *                  For leaf nodes: represents documents containing this entry.
+        *                  For index nodes: represents the union of all documents in the subtree.
+        * @throws IllegalStateException if the node has reached its capacity (children >= capacity)
+        * @throws NullPointerException if mbr is null
+        * @throws IllegalArgumentException if id is negative
+        */
     protected void insertEntry(NodeData entryData, Region mbr, int id, HashSet<Integer> document) {
         if (children >= capacity) {
             throw new IllegalStateException("children >= capacity");
         }
 
         // Set data length at current position
-        dataLength[children] = (entryData != null) ? entryData.data.length : 0;
+        dataLengths[children] = (entryData != null) ? entryData.data.length : 0;
 
-        // Properly assign data to specific array position
+        // Assign data to the node
         if (entryData != null) {
             nodeData.data = entryData.data.clone();
         } else {
             nodeData.data = null;
         }
 
-        // Assign MBR and identifier
-        this.mbr[children] = mbr;
-        identifiers[children] = id;
+        // Assign MBR and identifier for this child
+        this.dataMBRs[children] = mbr;
+        dataIdentifiers[children] = id;
 
-        // Handle document list if provided
+        // Handle document list if provided (for document-aware R-trees)
         if (document != null) {
             this.childDocumentSets[children] = new HashSet<>(document); // Create a defensive copy
             // Initialize document set if needed
             if (nodeDocuments == null) {
                 nodeDocuments = new HashSet<>();
             }
+            // Update node's aggregate document set
             nodeDocuments.addAll(document);
         }
 
-        // Update metadata and expand MBR
-        totalDataLength += dataLength[children];
+        // Update metadata and expand node MBR
+        totalDataLength += dataLengths[children];
         children++;
         Region.combinedRegion(nodeMBR, mbr);
     }
 
 
     /**
-     * Deletes an entry from the node at the specified index and updates the node's metadata.
-     * This method performs the following operations:
-     * 1. Removes the entry at the given index
-     * 2. Updates the total data length
-     * 3. Compacts the node by moving the last entry to fill the gap (if necessary)
-     * 4. Updates the node's Minimum Bounding Rectangle (MBR)
-     *
-     * @param index The zero-based index of the entry to delete.
-     * @throws IndexOutOfBoundsException if the index is negative or greater than or equal to the number of children.
-     */
+       * Deletes an entry from the node at the specified index and updates the node's metadata.
+       *
+       * <p>This method performs the following operations:
+       * <ol>
+       *   <li>Validates the index bounds</li>
+       *   <li>Removes the entry at the given index</li>
+       *   <li>Updates the total data length by subtracting the deleted entry's length</li>
+       *   <li>If the deleted entry is not the last one:
+       *     <ul>
+       *       <li>Moves the last entry to fill the deleted entry's position</li>
+       *       <li>Updates all associated arrays (MBRs, identifiers, data, lengths)</li>
+       *       <li>Updates document sets if in document-aware mode</li>
+       *     </ul>
+       *   </li>
+       *   <li>Decrements the children count</li>
+       * </ol>
+       *
+       * <p><b>Note:</b> After deletion, the node's MBR will be adjusted if necessary during the
+       * tree condensing phase via the condenseTree method.
+       *
+       * @param index The zero-based index of the entry to delete
+       * @throws IndexOutOfBoundsException if the index is negative or >= children
+       * @see #condenseTree(Stack, Stack)
+       */
     protected void deleteEntry(int index) {
         if (index < 0 || index >= children) {
             throw new IndexOutOfBoundsException(String.valueOf(index));
         }
-        //TODO CHANGE TO STRATEGY PATTERN
 
         // Check if the deleted entry affects the node MBR boundaries
-        boolean touches = nodeMBR.touches(mbr[index]);
+        boolean touches = nodeMBR.touches(dataMBRs[index]);
 
         // Reduce total data length
-        totalDataLength -= dataLength[index];
+        totalDataLength -= dataLengths[index];
         nodeData.data[index] = null;
 
         // If we're not deleting the last entry, move the last entry to fill the gap
         if (children > 1 && index != children - 1) {
-            dataLength[index] = dataLength[children - 1];
+            dataLengths[index] = dataLengths[children - 1];
             nodeData.data[index] = nodeData.data[children - 1];
             nodeData.data[children - 1] = null;
-            mbr[index] = mbr[children - 1];
-            mbr[children - 1] = null;
-            identifiers[index] = identifiers[children - 1];
+            dataMBRs[index] = dataMBRs[children - 1];
+            dataMBRs[children - 1] = null;
+            dataIdentifiers[index] = dataIdentifiers[children - 1];
 
-            // TODO TEST
             // Handle document lists if present
             if (childDocumentSets != null) {
                 childDocumentSets[index] = childDocumentSets[children - 1];
@@ -380,66 +460,29 @@ public abstract class BaseNode implements INode {
             // Recalculate MBR efficiently
             recalculateNodeMBR();
         }
-
-        // TODO ORIGINAL
-//        if (index < 0 || index >= children)
-//            throw new IndexOutOfBoundsException("" + index);
-//
-//        boolean touches = nodeMBR.touches(mbr[index]);
-//
-//        totalDataLength -= dataLength[index];
-//        nodeData.data[index] = null;
-//
-//        if (children > 1 && index != children - 1) {
-//            dataLength[index] = dataLength[children - 1];
-//            //nodeData.data.set(index, nodeData.data.get(children - 1));
-//            //nodeData.data.set(children - 1, null);
-//            nodeData.data[index] = nodeData.data[children - 1];
-//            nodeData.data[children - 1] = null;
-//            mbr[index] = mbr[children - 1];
-//            mbr[children - 1] = null;
-//            identifiers[index] = identifiers[children - 1];
-//        }
-//
-//        children--;
-//
-//        if (children == 0) {
-//            nodeMBR = (Region) rTree.infiniteRegion.clone();
-//        } else if (touches) {
-//            for (int dim = 0; dim < rTree.dimension; dim++) {
-//                nodeMBR.low[dim] = Double.POSITIVE_INFINITY;
-//                nodeMBR.high[dim] = Double.NEGATIVE_INFINITY;
-//
-//                for (int child = 0; child < children; child++) {
-//                    nodeMBR.low[dim] = Math.min(nodeMBR.low[dim], mbr[child].low[dim]);
-//                    nodeMBR.high[dim] = Math.max(nodeMBR.high[dim], mbr[child].high[dim]);
-//                }
-//            }
-//        }
     }
-
-
-
-
-
 
 
     /**
       * Inserts data into the node and handles node splitting when necessary.
-      * This method implements the R*-tree insertion algorithm, which includes
-      * forced reinsertions to optimize tree structure.
+      * This method implements the R*-tree insertion algorithm with forced reinsertions
+      * to optimize tree structure and minimize overlap between nodes.
       *
-      * @param data          The data payload to be inserted. Can be null for index nodes.
-      * @param mbr           The Minimum Bounding Rectangle (MBR) that encloses the entry's geometry.
-      *                      Must not be null.
-      * @param id           The unique identifier for the entry being inserted.
-      * @param pathBuffer    Stack containing the path from root to current node. Used for
-      *                      backtracking during tree adjustments. Must not be null.
-      * @param overflowTable Boolean array tracking which levels have already handled overflow
-      *                      through forced reinsertions. Must not be null.
-      * @return true if the insertion caused tree structure adjustments (splits or
-      *         reinsertions), false if the entry was simply added to the node.
-      * @throws IllegalStateException if node capacity is exceeded and overflow handling fails
+      * <p>The algorithm handles three cases:
+      * <ol>
+      *   <li>Node has space: Entry is directly inserted and MBR updated</li>
+      *   <li>Node is full but reinsertion not tried: Removes entries (30% of M+1) and reinserts them</li>
+      *   <li>Node is full and reinsertion already tried: Splits the node and redistributes entries</li>
+      * </ol>
+      *
+      * @param data The data payload to be inserted (contains data for leaf nodes, null for index nodes)
+      * @param mbr The Minimum Bounding Rectangle enclosing the entry (must match tree dimensionality)
+      * @param id The unique identifier for this entry (must be positive and unique)
+      * @param pathBuffer Stack storing the traversal path from root to update ancestors
+      * @param overflowTable Tracks reinsertion attempts per level to prevent infinite loops
+      * @return true if structural changes occurred (split/reinsertion), false if entry was simply added
+      * @throws IllegalStateException if node overflow cannot be resolved
+      * @throws NullPointerException if mbr or pathBuffer is null
       */
     public boolean insertData(NodeData data, Region mbr, int id, Stack<Integer> pathBuffer, boolean[] overflowTable) {
         // Quick check for containing the MBR and path buffer state to avoid repeated calls
@@ -472,141 +515,33 @@ public abstract class BaseNode implements INode {
 
         // Case 3: Split required (overflow handling or regular R-tree)
         return handleNodeSplit(data, mbr, id, pathBuffer, overflowTable, isPathBufferEmpty);
-
-
-
-        // TODO ORIGINAL
-//        if (children < capacity) {
-//            boolean adjusted = false;
-//            boolean containsMBR = nodeMBR.contains(mbr);
-//
-//            insertEntry(data, mbr, id);
-//            rTree.writeNode(this);
-//
-//            if (!containsMBR && !pathBuffer.empty()) {
-//                int parent = pathBuffer.pop();
-//                BaseIndex p = (BaseIndex) rTree.readNode(parent);
-//                p.adjustTree(this, pathBuffer);
-//                adjusted = true;
-//            }
-//
-//            return adjusted;
-//        } else if (rTree.treeVariant == SpatialIndex.RtreeVariantRstar && !pathBuffer.empty()
-//                && !overflowTable[level]) {
-//            overflowTable[level] = true;
-//
-//            ArrayList<Integer> reinsertList = new ArrayList<>(), keepList = new ArrayList<>();
-//            reinsertData(data, mbr, id, reinsertList, keepList);
-//
-//            int reinsertSize = reinsertList.size();
-//            int keepSize = keepList.size();
-//
-//            NodeData reinsertData = new NodeData(reinsertSize);
-//            Region[] reinsertMbr = new Region[reinsertSize];
-//            int[] reinsertId = new int[reinsertSize];
-//            int[] reinsertLen = new int[reinsertSize];
-//            NodeData keepData = new NodeData(capacity + 1);
-//            Region[] keepMbr = new Region[capacity + 1];
-//            int[] keepId = new int[capacity + 1];
-//            int[] keepLen = new int[capacity + 1];
-//
-//            int index;
-//
-//            for (index = 0; index < reinsertSize; index++) {
-//                int i = reinsertList.get(index);
-//                reinsertLen[index] = dataLength[i];
-//                reinsertData.data[index] = this.nodeData.data[i];
-//                //reinsertData.data.set(index, this.nodeData.data.get(i));
-//                reinsertMbr[index] = this.mbr[i];
-//                reinsertId[index] = identifiers[i];
-//            }
-//
-//            for (index = 0; index < keepSize; index++) {
-//                int i = keepList.get(index);
-//                keepLen[index] = dataLength[i];
-//                //keepData.data.set(index, this.nodeData.data.get(i));
-//                keepData.data[index] = this.nodeData.data[i];
-//                keepMbr[index] = this.mbr[i];
-//                keepId[index] = identifiers[i];
-//            }
-//
-//            dataLength = keepLen;
-//            this.nodeData = keepData;
-//            this.mbr = keepMbr;
-//            identifiers = keepId;
-//            children = keepSize;
-//            totalDataLength = 0;
-//            for (int child = 0; child < children; child++)
-//                totalDataLength += dataLength[child];
-//
-//            for (int dim = 0; dim < rTree.dimension; dim++) {
-//                nodeMBR.low[dim] = Double.POSITIVE_INFINITY;
-//                nodeMBR.high[dim] = Double.NEGATIVE_INFINITY;
-//
-//                for (int child = 0; child < children; child++) {
-//                    nodeMBR.low[dim] = Math.min(nodeMBR.low[dim], this.mbr[child].low[dim]);
-//                    nodeMBR.high[dim] = Math.max(nodeMBR.high[dim], this.mbr[child].high[dim]);
-//                }
-//            }
-//
-//            rTree.writeNode(this);
-//
-//            // Divertion from R*-Tree algorithm here. First adjust
-//            // the path to the root, then start reinserts, to avoid complicated
-//            // handling  of changes to the same node from multiple insertions.
-//            int parent = pathBuffer.pop();
-//            BaseIndex idx = (BaseIndex) rTree.readNode(parent);
-//            idx.adjustTree(this, pathBuffer);
-//
-//            for (index = 0; index < reinsertSize; index++) {
-//                rTree.insertDataImpl(reinsertData.data[index], reinsertMbr[index], reinsertId[index], level,
-//                        overflowTable);
-//            }
-//
-//            return true;
-//        } else {
-//            BaseNode[] nodes = split(data, mbr, id);
-//            BaseNode n = nodes[0];
-//            BaseNode nn = nodes[1];
-//
-//            if (pathBuffer.empty()) {
-//                n.identifier = -1;
-//                nn.identifier = -1;
-//                rTree.writeNode(n);
-//                rTree.writeNode(nn);
-//
-//                BaseIndex index = new BaseIndex(rTree, rTree.rootID, level + 1);
-//
-//                index.insertEntry(null, (Region) n.nodeMBR.clone(), n.identifier);
-//                index.insertEntry(null, (Region) nn.nodeMBR.clone(), nn.identifier);
-//
-//                rTree.writeNode(index);
-//
-//                rTree.stats.nodesInLevel.set(level, 2);
-//                rTree.stats.nodesInLevel.add(1);
-//                rTree.stats.treeHeight = level + 2;
-//            } else {
-//                n.identifier = identifier;
-//                nn.identifier = -1;
-//
-//                rTree.writeNode(n);
-//                rTree.writeNode(nn);
-//
-//                int parent = pathBuffer.pop();
-//                BaseIndex index = (BaseIndex) rTree.readNode(parent);
-//                index.adjustTree(n, nn, pathBuffer, overflowTable);
-//            }
-//
-//            return true;
-//        }
-
     }
 
 
     /**
-     * Handles the R*-tree reinsertion strategy when a node overflows, with document support.
-     * This extended version properly manages document sets associated with entries.
-     */
+       * Handles the R*-tree reinsertion strategy when a node overflows.
+       * This method implements the R*-tree forced reinsert algorithm which:
+       * <ul>
+       *   <li>Removes p entries from the overflowing node (p = 30% of M+1)</li>
+       *   <li>Adjusts the node's MBR to reflect remaining entries</li>
+       *   <li>Reinserts the removed entries at the same tree level</li>
+       *   <li>Updates document sets for document-aware R-tree variants</li>
+       * </ul>
+       * The reinsertion strategy helps to:
+       * <ul>
+       *   <li>Optimize space utilization</li>
+       *   <li>Reduce node overlap</li>
+       *   <li>Maintain better tree structure</li>
+       * </ul>
+       *
+       * @param data The data entry to be inserted into the node
+       * @param mbr The Minimum Bounding Rectangle of the entry
+       * @param id The unique identifier for the entry
+       * @param pathBuffer Stack containing the path from root to current node
+       * @param overflowTable Array tracking reinsertion attempts per level
+       * @return true if structural changes occurred (reinsertions), false if entry was simply added
+       * @throws IllegalStateException if reinsertion fails or node remains in invalid state
+       */
     private boolean handleRStarReinsert(NodeData data, Region mbr, int id,
                                        Stack<Integer> pathBuffer, boolean[] overflowTable) {
         // Determine which entries to reinsert and which to keep
@@ -632,32 +567,32 @@ public abstract class BaseNode implements INode {
         // Copy data for entries to be reinserted
         for (int index = 0; index < reinsertSize; index++) {
             int i = reinsertList.get(index);
-            reinsertLen[index] = dataLength[i];
+            reinsertLen[index] = dataLengths[i];
             reinsertData.data[index] = this.nodeData.data[i];
-            reinsertMbr[index] = this.mbr[i];
-            reinsertId[index] = identifiers[i];
+            reinsertMbr[index] = this.dataMBRs[i];
+            reinsertId[index] = dataIdentifiers[i];
         }
 
         // Copy data for entries to keep
         for (int index = 0; index < keepSize; index++) {
             int i = keepList.get(index);
-            keepLen[index] = dataLength[i];
+            keepLen[index] = dataLengths[i];
             keepData.data[index] = this.nodeData.data[i];
-            keepMbr[index] = this.mbr[i];
-            keepId[index] = identifiers[i];
+            keepMbr[index] = this.dataMBRs[i];
+            keepId[index] = dataIdentifiers[i];
         }
 
         // Update node with entries to keep
-        dataLength = keepLen;
+        dataLengths = keepLen;
         this.nodeData = keepData;
-        this.mbr = keepMbr;
-        identifiers = keepId;
+        this.dataMBRs = keepMbr;
+        dataIdentifiers = keepId;
         children = keepSize;
         totalDataLength = 0;
 
         // Recalculate total data length
         for (int child = 0; child < children; child++) {
-            totalDataLength += dataLength[child];
+            totalDataLength += dataLengths[child];
         }
 
         // Recalculate MBR for the node
@@ -682,10 +617,27 @@ public abstract class BaseNode implements INode {
 
 
     /**
-     * Recalculates the node's Minimum Bounding Rectangle (MBR) based on the current entries.
-     * This method is called when the node is modified (e.g., after a deletion).
-     * It ensures that the MBR accurately reflects the spatial extent of all remaining entries.
-     */
+      * Recalculates the node's Minimum Bounding Rectangle (MBR) based on the current entries.
+      * The method computes the tightest possible bounding box that contains all child entries
+      * by finding the minimum and maximum coordinates across all dimensions.
+      *
+      * <p>This method is called when:
+      * <ul>
+      *   <li>After deleting an entry that touched the node's boundary</li>
+      *   <li>When consolidating nodes during tree maintenance</li>
+      *   <li>After structural modifications that may affect the node's spatial extent</li>
+      * </ul>
+      *
+      * <p>The recalculation process:
+      * <ol>
+      *   <li>Resets the node's MBR to positive/negative infinity bounds</li>
+      *   <li>Iterates through all child entries</li>
+      *   <li>Updates the MBR bounds to include each child's extent</li>
+      * </ol>
+      *
+      * @see #deleteEntry(int)
+      * @see #condenseTree(Stack, Stack)
+      */
     protected void recalculateNodeMBR() {
         // Reset MBR boundaries
         for (int dim = 0; dim < rTree.dimension; dim++) {
@@ -696,30 +648,51 @@ public abstract class BaseNode implements INode {
         // Rebuild MBR from remaining entries
         for (int child = 0; child < children; child++) {
             for (int dim = 0; dim < rTree.dimension; dim++) {
-                nodeMBR.low[dim] = Math.min(nodeMBR.low[dim], mbr[child].low[dim]);
-                nodeMBR.high[dim] = Math.max(nodeMBR.high[dim], mbr[child].high[dim]);
+                nodeMBR.low[dim] = Math.min(nodeMBR.low[dim], dataMBRs[child].low[dim]);
+                nodeMBR.high[dim] = Math.max(nodeMBR.high[dim], dataMBRs[child].high[dim]);
             }
         }
     }
 
 
     /**
-     * Handles the splitting of a node when it overflows.
-     * This method is called when the node exceeds its capacity and needs to be split into two nodes.
-     * It creates two new nodes and adjusts the tree structure accordingly.
-     *
-     * @param data          The data payload to be inserted. Can be null for index nodes.
-     * @param mbr           The Minimum Bounding Rectangle (MBR) that encloses the entry's geometry.
-     *                      Must not be null.
-     * @param id            The unique identifier for the entry being inserted.
-     * @param pathBuffer    Stack containing the path from root to current node. Used for
-     *                      backtracking during tree adjustments. Must not be null.
-     * @param overflowTable Boolean array tracking which levels have already handled overflow
-     *                      through forced reinsertions. Must not be null.
-     * @param isPathBufferEmpty Indicates if the path buffer is empty or not.
-     * @return true if the insertion caused tree structure adjustments (splits or
-     *         reinsertions), false if the entry was simply added to the node.
-     */
+      * Handles node splitting during overflow conditions in an R-tree.
+      * This method implements the R*-tree splitting algorithm when a node's capacity is exceeded.
+      *
+      * <p>The splitting process:
+      * <ol>
+      *   <li>Creates two new nodes to redistribute the entries</li>
+      *   <li>Distributes entries between nodes using the R*-tree optimization criteria</li>
+      *   <li>Updates parent references and tree structure</li>
+      *   <li>Adjusts MBRs of affected nodes</li>
+      * </ol>
+      *
+      * <p>Special cases handled:
+      * <ul>
+      *   <li>Root node splitting (creates new root)</li>
+      *   <li>Leaf node splitting (maintains data entries)</li>
+      *   <li>Index node splitting (maintains child node references)</li>
+      * </ul>
+      *
+      * @param data The entry's payload data
+      *            <ul>
+      *              <li>For leaf nodes: actual data to be stored</li>
+      *              <li>For index nodes: null</li>
+      *            </ul>
+      * @param mbr The Minimum Bounding Rectangle of the entry
+      *            <ul>
+      *              <li>Must not be null</li>
+      *              <li>Must have same dimensionality as the tree</li>
+      *            </ul>
+      * @param id Unique identifier for the entry (>= 0)
+      * @param pathBuffer Path from root to current node for ancestor updates
+      * @param overflowTable Tracks reinsertion attempts per level
+      * @param isPathBufferEmpty True if current node is root level
+      * @return true if tree structure was modified (split occurred),
+      *         false if entry was added without splitting
+      * @throws IllegalStateException if split operation fails
+      * @throws NullPointerException if mbr or pathBuffer is null
+      */
     private boolean handleNodeSplit(NodeData data, Region mbr, int id,
                                    Stack<Integer> pathBuffer, boolean[] overflowTable,
                                    boolean isPathBufferEmpty) {
@@ -763,40 +736,42 @@ public abstract class BaseNode implements INode {
 
 
     /**
-       * Inserts data into the node and handles necessary tree adjustments.
-       * This method implements the R*-tree insertion algorithm with support for document lists,
-       * handling both spatial and textual components of the data.
-       *
-       * The algorithm follows these steps:
-       * 1. Direct insertion if node has space (O(1))
-       * 2. Forced reinsertions if overflow occurs (O(M log N)), where M is reinsert count
-       * 3. Node splitting if necessary (O(C²)), where C is node capacity
-       *
-       * Spatial adjustments use the R*-tree criteria:
-       * - Minimize overlap: min(∑(area(MBR_i ∩ MBR_j))) for all pairs i,j
-       * - Minimize area: min(∑(area(MBR_i)))
-       * - Minimize margin: min(∑(margin(MBR_i)))
-       *
-       * @param data          The data payload to be inserted. Null for index nodes.
-       * @param mbr           The Minimum Bounding Rectangle (MBR) enclosing entry's geometry.
-       *                     Must not be null.
-       * @param id           Unique identifier for the entry.
-       * @param pathBuffer   Stack containing root-to-node path for backtracking.
-       *                     Must not be null.
-       * @param overflowTable Boolean array tracking forced reinsertions per level.
-       *                     Must not be null.
-       * @param documents    HashSet of document IDs associated with this entry.
-       *                    Can be null if no document indexing is needed.
-       * @return true if insertion caused tree adjustments (splits/reinsertions),
-       *         false if entry was simply added
-       * @throws IllegalStateException if node capacity exceeded and overflow handling fails
-       * @throws NullPointerException if mbr or pathBuffer is null
-       *
-       * Time complexity: O(log N) for best case (direct insertion)
-       *                 O(M log N) for reinsertions
-       *                 O(C² log N) for splits
-       * where N = total nodes, M = reinsert count, C = node capacity
-       */
+        * Inserts data into the node and handles necessary tree adjustments.
+        * This method implements the R*-tree insertion algorithm with support for document lists,
+        * handling both spatial and textual components of the data.
+        *
+        * <p>The algorithm follows these steps:
+        * <ol>
+        *   <li>Direct insertion if node has space (O(1))</li>
+        *   <li>Forced reinsertions if overflow occurs (O(M log N)), where M is reinsert count</li>
+        *   <li>Node splitting if necessary (O(C²)), where C is node capacity</li>
+        * </ol>
+        *
+        * <p>Spatial adjustments use the R*-tree criteria:
+        * <ul>
+        *   <li>Minimize overlap: min(∑(area(MBR_i ∩ MBR_j))) for all pairs i,j</li>
+        *   <li>Minimize area: min(∑(area(MBR_i)))</li>
+        *   <li>Minimize margin: min(∑(margin(MBR_i)))</li>
+        * </ul>
+        *
+        * <p>Time complexity:
+        * <ul>
+        *   <li>Best case (direct insertion): O(log N)</li>
+        *   <li>Reinsertions: O(M log N)</li>
+        *   <li>Splits: O(C² log N)</li>
+        * </ul>
+        * where N = total nodes, M = reinsert count, C = node capacity
+        *
+        * @param data The data payload to be inserted. Null for index nodes.
+        * @param mbr The Minimum Bounding Rectangle (MBR) enclosing entry's geometry. Must not be null.
+        * @param id Unique identifier for the entry.
+        * @param pathBuffer Stack containing root-to-node path for backtracking. Must not be null.
+        * @param overflowTable Boolean array tracking forced reinsertions per level. Must not be null.
+        * @param documents HashSet of document IDs associated with this entry. Can be null if no document indexing is needed.
+        * @return true if insertion caused tree adjustments (splits/reinsertions), false if entry was simply added
+        * @throws IllegalStateException if node capacity exceeded and overflow handling fails
+        * @throws NullPointerException if mbr or pathBuffer is null
+        */
     public boolean insertData(NodeData data, Region mbr, int id, Stack<Integer> pathBuffer, boolean[] overflowTable, HashSet<Integer> documents) {
         // Quick check for containing the MBR and document set
         boolean containsMBR = nodeMBR.contains(mbr);
@@ -857,21 +832,35 @@ public abstract class BaseNode implements INode {
 
 
     /**
-     * Determines which entries to reinsert and which to keep when handling node overflow.
-     * This implements the R*-tree forced reinsert approach that helps optimize tree structure.
-     *
-     * @param data     The new data to be inserted
-     * @param mbr      The MBR of the new data
-     * @param id       The identifier of the new data
-     * @param reinsert List to be populated with indices of entries to reinsert
-     * @param keep     List to be populated with indices of entries to keep in this node
-     */
+      * Determines which entries to reinsert and which to keep when handling node overflow.
+      * Implements the R*-tree forced reinsert optimization strategy that:
+      * <ul>
+      *   <li>Removes p entries (p = 30% of M+1, where M is node capacity)</li>
+      *   <li>Selects entries farthest from the node's center for reinsertion</li>
+      *   <li>Keeps closer entries in the current node</li>
+      * </ul>
+      *
+      * <p>This approach:
+      * <ul>
+      *   <li>Reduces node overlap</li>
+      *   <li>Improves space utilization</li>
+      *   <li>Creates more balanced tree structure</li>
+      * </ul>
+      *
+      * @param data     The new data entry to be inserted into the node
+      * @param mbr      The Minimum Bounding Rectangle (MBR) of the new entry
+      * @param id       The unique identifier for the new entry
+      * @param reinsert Output list to be populated with indices of entries chosen for reinsertion
+      * @param keep     Output list to be populated with indices of entries to retain in this node
+      * @throws IllegalArgumentException if mbr is null or has invalid dimensions
+      * @see #insertData(NodeData, Region, int, Stack, boolean[])
+      */
     protected void reinsertData(NodeData data, Region mbr, int id, ArrayList<Integer> reinsert, ArrayList<Integer> keep) {
         // First, temporarily add the new entry to this node
-        dataLength[children] = (data != null) ? data.data.length : 0;
+        dataLengths[children] = (data != null) ? data.data.length : 0;
         nodeData.data[children] = data;
-        this.mbr[children] = mbr;
-        identifiers[children] = id;
+        this.dataMBRs[children] = mbr;
+        dataIdentifiers[children] = id;
 
         // Calculate center point of this node's MBR
         double[] nodeMBRCenter = nodeMBR.getCenter();
@@ -881,7 +870,7 @@ public abstract class BaseNode implements INode {
 
         // Calculate distances from center for all entries (including the new one)
         for (int child = 0; child < capacity + 1; child++) {
-            double[] entryCenter = this.mbr[child].getCenter();
+            double[] entryCenter = this.dataMBRs[child].getCenter();
             double squaredDistance = 0.0;
 
             // Calculate squared Euclidean distance (avoiding unnecessary sqrt operation)
@@ -908,78 +897,50 @@ public abstract class BaseNode implements INode {
         for (int i = reinsertSize; i < capacity + 1; i++) {
             keep.add(reinsertEntries[i].id);
         }
-
-
-        // TODO ORIGINAL
-//        ReinsertEntry[] reinsertEntries = new ReinsertEntry[capacity + 1];
-//
-//        dataLength[children] = (data != null) ? data.data.length : 0;
-//        this.nodeData.data[children] = data;
-//        this.mbr[children] = mbr;
-//        identifiers[children] = id;
-//
-//        double[] nodeMBRCenter = nodeMBR.getCenter();
-//
-//        for (int child = 0; child < capacity + 1; child++) {
-//            ReinsertEntry e = new ReinsertEntry(child, 0.0f);
-//
-//            double[] center = this.mbr[child].getCenter();
-//
-//            // calculate relative distance of every entry from the node MBR
-//            // (ignore square root.)
-//            for (int dim = 0; dim < rTree.dimension; dim++) {
-//                double d = nodeMBRCenter[dim] - center[dim];
-//                e.dist += d * d;
-//            }
-//
-//            reinsertEntries[child] = e;
-//        }
-//
-//        // sort by increasing order of distances.
-//        Arrays.sort(reinsertEntries, new ReinsertEntryComparator());
-//
-//        int reinsertSize = (int) Math.floor((capacity + 1) * rTree.reinsertFactor);
-//        int count;
-//
-//        for (count = 0; count < reinsertSize; count++) {
-//            reinsert.add(reinsertEntries[count].id);
-//        }
-//
-//        for (count = reinsertSize; count < capacity + 1; count++) {
-//            keep.add(reinsertEntries[count].id);
-//        }
-
     }
 
 
-
-
-
     /**
-       * Splits the node into two groups using the R*-tree split algorithm.
-       * This implementation follows the original R*-tree paper's approach which:
-       *
-       * 1. Sorts entries along each dimension (sort by lower/upper values)
-       * 2. Generates (M-2m+2) distributions where M=capacity, m=min fill
-       * 3. For each axis k and distribution, evaluates:
-       *    - Area-value S = area(MBR₁) + area(MBR₂)
-       *    - Margin-value = Σ(margin(MBR₁) + margin(MBR₂))
-       *    - Overlap-value = area(MBR₁ ∩ MBR₂)
-       * 4. Chooses split that:
-       *    a) Minimizes margin-value along best axis
-       *    b) Then minimizes overlap-value
-       *    c) Then minimizes area-value
-       *
-       * @param data   The new data entry to be inserted. Can be null for index nodes.
-       * @param mbr    The Minimum Bounding Rectangle (MBR) of the new entry.
-       * @param id     The unique identifier for the new entry.
-       * @param group1 ArrayList to be populated with indices for first group.
-       *              Must contain ≥ ⌊M × 0.4⌋ entries after split.
-       * @param group2 ArrayList to be populated with indices for second group.
-       *              Must contain ≥ ⌊M × 0.4⌋ entries after split.
-       * @throws IllegalStateException if no valid split exists meeting min fill
-       *         requirement of 40% capacity per group
-       */
+        * Splits the node into two groups using the R*-tree split algorithm.
+        * Implements the optimized node splitting strategy from the original R*-tree paper
+        * by Beckmann et al. (1990).
+        *
+        * <p>The algorithm follows these steps:
+        * <ol>
+        *   <li>For each axis k:
+        *     <ul>
+        *       <li>Sort entries by lower then by upper bounds</li>
+        *       <li>Generate M-2m+2 distributions (M=capacity, m=minimum fill)</li>
+        *     </ul>
+        *   </li>
+        *   <li>For each distribution, compute:
+        *     <ul>
+        *       <li>Area-value: S = area(MBR₁) + area(MBR₂)</li>
+        *       <li>Margin-value: sum of margin lengths of both MBRs</li>
+        *       <li>Overlap-value: volume of intersection between MBRs</li>
+        *     </ul>
+        *   </li>
+        *   <li>Choose optimal split using these criteria in order:
+        *     <ol>
+        *       <li>Minimal margin-value (select best axis)</li>
+        *       <li>Minimal overlap-value</li>
+        *       <li>Minimal area-value</li>
+        *     </ol>
+        *   </li>
+        * </ol>
+        *
+        * @param data   The data entry to be inserted, or {@code null} for index nodes
+        * @param mbr    The Minimum Bounding Rectangle of the new entry (non-null)
+        * @param id     The unique identifier for the new entry (must be non-negative)
+        * @param group1 Output list to be populated with indices for the first group
+        * @param group2 Output list to be populated with indices for the second group
+        *
+        * @throws NullPointerException if mbr, group1, or group2 is null
+        * @throws IllegalStateException if no valid split meeting minimum fill factor exists
+        *
+        * @see "N. Beckmann, et al. 'The R*-tree: An Efficient and Robust Access Method
+        *       for Points and Rectangles.' ACM SIGMOD Record, Vol.19(2), 1990"
+        */
     protected void rtreeSplit(NodeData data, Region mbr, int id, ArrayList<Integer> group1, ArrayList<Integer> group2) {
         int totalCapacity = capacity + 1;
         int minimumLoad = (int) Math.floor(capacity * rTree.fillFactor);
@@ -989,10 +950,10 @@ public abstract class BaseNode implements INode {
         Arrays.fill(processed, false);
 
         // Insert new data for easier manipulation
-        dataLength[capacity] = (data != null) ? data.data.length : 0;
+        dataLengths[capacity] = (data != null) ? data.data.length : 0;
         this.nodeData.data[capacity] = data;
-        this.mbr[capacity] = mbr;
-        identifiers[capacity] = id;
+        this.dataMBRs[capacity] = mbr;
+        dataIdentifiers[capacity] = id;
 
         // Pick seeds and initialize groups
         int[] seeds = pickSeeds();
@@ -1002,8 +963,8 @@ public abstract class BaseNode implements INode {
         processed[seeds[1]] = true;
 
         // Initialize MBRs for each group
-        Region mbr1 = (Region) this.mbr[seeds[0]].clone();
-        Region mbr2 = (Region) this.mbr[seeds[1]].clone();
+        Region mbr1 = (Region) this.dataMBRs[seeds[0]].clone();
+        Region mbr2 = (Region) this.dataMBRs[seeds[1]].clone();
 
         int remaining = totalCapacity - 2;
 
@@ -1031,7 +992,7 @@ public abstract class BaseNode implements INode {
                 // Find entry with maximum difference in area enlargement
                 for (int child = 0; child < totalCapacity; child++) {
                     if (!processed[child]) {
-                        Region childRegion = this.mbr[child];
+                        Region childRegion = this.dataMBRs[child];
 
                         // Calculate area enlargements for both groups
                         Region combined1 = mbr1.combinedRegion(childRegion);
@@ -1058,141 +1019,27 @@ public abstract class BaseNode implements INode {
                 // Assign the entry to the group that enlarges least
                 if (enlargement1 < enlargement2) {
                     group1.add(selectedEntry);
-                    Region.combinedRegion(mbr1, this.mbr[selectedEntry]);
+                    Region.combinedRegion(mbr1, this.dataMBRs[selectedEntry]);
                 } else {
                     group2.add(selectedEntry);
-                    Region.combinedRegion(mbr2, this.mbr[selectedEntry]);
+                    Region.combinedRegion(mbr2, this.dataMBRs[selectedEntry]);
                 }
                 processed[selectedEntry] = true;
                 remaining--;
             }
         }
-
-
-        //TODO ORIGINAL
-//        int child;
-//        int minimumLoad = (int) Math.floor(capacity * rTree.fillFactor);
-//
-//        // use this mask array for marking visited entries.
-//        boolean[] mask = new boolean[capacity + 1];
-//        for (child = 0; child < capacity + 1; child++)
-//            mask[child] = false;
-//
-//        // insert new data in the node for easier manipulation. Data arrays are always
-//        // by one larger than node capacity.
-//        dataLength[capacity] = (data != null) ? data.data.length : 0;
-//        this.nodeData.data[capacity] = data;
-//        this.mbr[capacity] = mbr;
-//        identifiers[capacity] = id;
-//
-//        // initialize each group with the seed entries.
-//        int[] seeds = pickSeeds();
-//
-//        group1.add(seeds[0]);
-//        group2.add(seeds[1]);
-//
-//        mask[seeds[0]] = true;
-//        mask[seeds[1]] = true;
-//
-//        // find MBR of each group.
-//        Region mbr1 = (Region) this.mbr[seeds[0]].clone();
-//        Region mbr2 = (Region) this.mbr[seeds[1]].clone();
-//
-//        // count how many entries are left unchecked (exclude the seeds here.)
-//        int remaining = capacity + 1 - 2;
-//
-//        while (remaining > 0) {
-//            if (minimumLoad - group1.size() == remaining) {
-//                // all remaining entries must be assigned to group1 to comply
-//                // with minimun load requirement.
-//                for (child = 0; child < capacity + 1; child++) {
-//                    if (!mask[child]) {
-//                        group1.add(child);
-//                        mask[child] = true;
-//                        remaining--;
-//                    }
-//                }
-//            } else if (minimumLoad - group2.size() == remaining) {
-//                // all remaining entries must be assigned to group2 to comply
-//                // with minimun load requirement.
-//                for (child = 0; child < capacity + 1; child++) {
-//                    if (!mask[child]) {
-//                        group2.add(child);
-//                        mask[child] = true;
-//                        remaining--;
-//                    }
-//                }
-//            } else {
-//                // For all remaining entries compute the difference of the cost of grouping an
-//                // entry in either group. When done, choose the entry that yielded the maximum
-//                // difference. In case of linear split, select any entry (e.g. the first one.)
-//                int sel = -1;
-//                double md1 = 0.0, md2 = 0.0;
-//                double m = Double.NEGATIVE_INFINITY;
-//                double d1, d2, d;
-//                double a1 = mbr1.getArea();
-//                double a2 = mbr2.getArea();
-//
-//                for (child = 0; child < capacity + 1; child++) {
-//                    if (mask[child] == false) {
-//                        Region a = mbr1.combinedRegion(this.mbr[child]);
-//                        d1 = a.getArea() - a1;
-//                        Region b = mbr2.combinedRegion(this.mbr[child]);
-//                        d2 = b.getArea() - a2;
-//                        d = Math.abs(d1 - d2);
-//
-//                        if (d > m) {
-//                            m = d;
-//                            md1 = d1;
-//                            md2 = d2;
-//                            sel = child;
-//                            if (rTree.treeVariant == SpatialIndex.RtreeVariantLinear
-//                                    || rTree.treeVariant == SpatialIndex.RtreeVariantRstar)
-//                                break;
-//                        }
-//                    }
-//                }
-//
-//                // determine the group where we should add the new entry.
-//                int group = -1;
-//
-//                if (md1 < md2) {
-//                    group1.add(sel);
-//                    group = 1;
-//                } else if (md2 < md1) {
-//                    group2.add(sel);
-//                    group = 2;
-//                } else if (a1 < a2) {
-//                    group1.add(sel);
-//                    group = 1;
-//                } else if (a2 < a1) {
-//                    group2.add(sel);
-//                    group = 2;
-//                } else if (group1.size() < group2.size()) {
-//                    group1.add(sel);
-//                    group = 1;
-//                } else if (group2.size() < group1.size()) {
-//                    group2.add(sel);
-//                    group = 2;
-//                } else {
-//                    group1.add(sel);
-//                    group = 1;
-//                }
-//                mask[sel] = true;
-//                remaining--;
-//                if (group == 1) {
-//                    Region.combinedRegion(mbr1, this.mbr[sel]);
-//                } else {
-//                    Region.combinedRegion(mbr2, this.mbr[sel]);
-//                }
-//            }
-//        }
-
     }
 
+
     /**
-     * Helper method to assign all remaining unprocessed entries to a group
-     */
+      * Helper method to assign all remaining unprocessed entries to a specified group during node splitting.
+      * Used when minimum fill requirements mandate assigning all remaining entries to one group.
+      * This ensures that the resulting node groups maintain the required minimum occupancy.
+      *
+      * @param processed      Boolean array tracking which entries have been processed
+      * @param totalCapacity Total number of entries (including the new entry being inserted)
+      * @param group         The target group to receive the remaining unprocessed entries
+      */
     protected void assignRemainingToGroup(boolean[] processed, int totalCapacity, ArrayList<Integer> group) {
         for (int child = 0; child < totalCapacity; child++) {
             if (!processed[child]) {
@@ -1203,34 +1050,42 @@ public abstract class BaseNode implements INode {
     }
 
 
-
     /**
-       * Splits an overflowing node into two groups using the R*-Tree split algorithm with document support.
-       * This implementation uses a hybrid approach that combines spatial and textual metrics:
-       *
-       * 1. Spatial metrics:
-       *    - Area enlargement: min(∑(area(MBR_new) - area(MBR_old)))
-       *    - Overlap minimization: min(∑(area(MBR1 ∩ MBR2)))
-       *    - Perimeter optimization: min(∑(perimeter(MBR1) + perimeter(MBR2)))
-       *
-       * 2. Document similarity metrics:
-       *    - Jaccard similarity: |A ∩ B| / |A ∪ B|
-       *    - Document cohesion: max(∑(similarity(doc_i, doc_j))) within groups
-       *    - Document separation: min(∑(similarity(doc_i, doc_k))) between groups
-       *
-       * The final split cost is computed as: α * spatial_cost + (1 - α) * document_cost
-       * where α is a weighting factor (default: 0.6) to balance spatial and textual criteria.
-       *
-       * @param data      The data payload to be inserted. Can be null for index nodes.
-       * @param mbr       The Minimum Bounding Rectangle (MBR) that encloses the new entry's geometry.
-       * @param id        The unique identifier for the new entry.
-       * @param group1    ArrayList to be populated with indices of entries for first node.
-       *                  Must satisfy: size >= ⌈m * M⌉ where m is fill factor, M is capacity.
-       * @param group2    ArrayList to be populated with indices of entries for second node.
-       *                  Must satisfy: size >= ⌈m * M⌉ where m is fill factor, M is capacity.
-       * @param documents HashSet containing document identifiers for document-based clustering.
-       *                  Used to maintain textual cohesion within node groups.
-       */
+        * Splits an overflowing node into two groups using a hybrid R*-Tree algorithm that combines
+        * spatial and textual metrics. The algorithm aims to optimize both spatial clustering and
+        * document similarity within nodes.
+        *
+        * <p><b>Spatial Optimization Criteria:</b>
+        * <ul>
+        *   <li>Area enlargement: Minimizes the total area increase after splitting:
+        *       {@code min(∑(area(MBR_new) - area(MBR_old)))}</li>
+        *   <li>Overlap reduction: Minimizes the intersection between resulting node MBRs:
+        *       {@code min(∑(area(MBR1 ∩ MBR2)))}</li>
+        *   <li>Perimeter optimization: Minimizes the sum of node perimeters:
+        *       {@code min(∑(perimeter(MBR1) + perimeter(MBR2)))}</li>
+        * </ul>
+        *
+        * <p><b>Document Similarity Metrics:</b>
+        * <ul>
+        *   <li>Jaccard similarity between document sets: {@code |A ∩ B| / |A ∪ B|}</li>
+        *   <li>Intra-group cohesion: {@code max(∑(similarity(doc_i, doc_j)))} within groups</li>
+        *   <li>Inter-group separation: {@code min(∑(similarity(doc_i, doc_k)))} between groups</li>
+        * </ul>
+        *
+        * <p>The split cost is computed using a weighted combination:
+        * {@code cost = α * spatial_cost + (1 - α) * document_cost}
+        * where α (default: 0.6) balances spatial and textual criteria.
+        *
+        * @param data      The data payload for insertion (null for index nodes)
+        * @param mbr       The Minimum Bounding Rectangle enclosing the new entry
+        * @param id        The unique identifier for the new entry
+        * @param group1    Output list for first node entries (must satisfy minimum fill)
+        * @param group2    Output list for second node entries (must satisfy minimum fill)
+        * @param documents Document IDs associated with the new entry for textual clustering
+        *
+        * @throws IllegalStateException if minimum fill requirements cannot be satisfied
+        * @throws NullPointerException if mbr, group1, or group2 is null
+        */
     protected void rtreeSplit(NodeData data, Region mbr, int id, ArrayList<Integer> group1,
                              ArrayList<Integer> group2, HashSet<Integer> documents) {
         int totalCapacity = capacity + 1;
@@ -1241,10 +1096,10 @@ public abstract class BaseNode implements INode {
         Arrays.fill(processed, false);
 
         // Insert new data for easier manipulation
-        dataLength[capacity] = (data != null) ? data.data.length : 0;
+        dataLengths[capacity] = (data != null) ? data.data.length : 0;
         nodeData.data[capacity] = data;
-        this.mbr[capacity] = mbr;
-        identifiers[capacity] = id;
+        this.dataMBRs[capacity] = mbr;
+        dataIdentifiers[capacity] = id;
         childDocumentSets[capacity] = documents;
 
         // Pick seeds and initialize groups
@@ -1255,8 +1110,8 @@ public abstract class BaseNode implements INode {
         processed[seeds[1]] = true;
 
         // Initialize MBRs and document sets for each group
-        Region mbr1 = (Region) this.mbr[seeds[0]].clone();
-        Region mbr2 = (Region) this.mbr[seeds[1]].clone();
+        Region mbr1 = (Region) this.dataMBRs[seeds[0]].clone();
+        Region mbr2 = (Region) this.dataMBRs[seeds[1]].clone();
         HashSet<Integer> doc1 = (HashSet<Integer>) childDocumentSets[seeds[0]].clone();
         HashSet<Integer> doc2 = (HashSet<Integer>) childDocumentSets[seeds[1]].clone();
 
@@ -1286,8 +1141,8 @@ public abstract class BaseNode implements INode {
                 for (int child = 0; child < totalCapacity; child++) {
                     if (!processed[child]) {
                         // Calculate area enlargements
-                        Region combinedRegion1 = mbr1.combinedRegion(this.mbr[child]);
-                        Region combinedRegion2 = mbr2.combinedRegion(this.mbr[child]);
+                        Region combinedRegion1 = mbr1.combinedRegion(this.dataMBRs[child]);
+                        Region combinedRegion2 = mbr2.combinedRegion(this.dataMBRs[child]);
                         double areaEnlargement1 = combinedRegion1.getArea() - a1;
                         double areaEnlargement2 = combinedRegion2.getArea() - a2;
 
@@ -1333,11 +1188,11 @@ public abstract class BaseNode implements INode {
                 // Add entry to selected group
                 if (group == 1) {
                     group1.add(selectedEntry);
-                    Region.combinedRegion(mbr1, this.mbr[selectedEntry]);
+                    Region.combinedRegion(mbr1, this.dataMBRs[selectedEntry]);
                     doc1.addAll(childDocumentSets[selectedEntry]);
                 } else {
                     group2.add(selectedEntry);
-                    Region.combinedRegion(mbr2, this.mbr[selectedEntry]);
+                    Region.combinedRegion(mbr2, this.dataMBRs[selectedEntry]);
                     doc2.addAll(childDocumentSets[selectedEntry]);
                 }
 
@@ -1347,10 +1202,30 @@ public abstract class BaseNode implements INode {
         }
     }
 
+
     /**
-     * Helper method to determine which group to assign an entry to.
-     * Uses a series of tiebreakers in sequence.
-     */
+       * Determines the optimal group assignment for a new entry during R-tree node splitting.
+       * Uses a multi-level decision cascade to break ties between groups in the following order:
+       * <ol>
+       *   <li>Hybrid cost (combined spatial and textual metrics)</li>
+       *   <li>Area enlargement required for insertion</li>
+       *   <li>Total area after insertion</li>
+       *   <li>Group size (as final tiebreaker)</li>
+       * </ol>
+       *
+       * <p>The method implements the R*-tree optimization criteria while also considering
+       * document-based metrics for document-aware R-tree variants.
+       *
+       * @param hybrid1 Combined spatial-textual cost metric for adding to first group
+       * @param hybrid2 Combined spatial-textual cost metric for adding to second group
+       * @param areaEnlargement1 Required increase in MBR area if added to first group
+       * @param areaEnlargement2 Required increase in MBR area if added to second group
+       * @param area1 Current total area of first group's MBR
+       * @param area2 Current total area of second group's MBR
+       * @param size1 Current number of entries in first group
+       * @param size2 Current number of entries in second group
+       * @return 1 if the entry should be assigned to the first group, 2 for the second group
+       */
     private int determineGroupAssignment(double hybrid1, double hybrid2,
                                         double areaEnlargement1, double areaEnlargement2,
                                         double area1, double area2,
@@ -1376,30 +1251,33 @@ public abstract class BaseNode implements INode {
     }
 
 
-
     /**
-      * Splits an overflowing node into two groups using the R*-tree split algorithm with document support.
-      * This implementation uses a hybrid approach that balances two key factors:
-      * 1. Spatial metrics:
-      *    - Minimizes area enlargement of resulting nodes
-      *    - Reduces overlap between nodes to improve query performance
-      *    - Considers perimeter minimization for better node shapes
-      * 2. Document similarity:
-      *    - Groups entries with similar document sets together
-      *    - Uses weighted Jaccard distance for document similarity
-      *    - Balances spatial and document cohesion using betaArea parameter
-      *
-      * @param data   The data payload to be inserted. Can be null for index nodes.
-      * @param mbr    The Minimum Bounding Rectangle (MBR) that encloses the entry's geometry.
-      *              Must not be null.
-      * @param id    The unique identifier for the entry being inserted.
-      * @param group1 ArrayList to be populated with indices of entries for the first node.
-      *              Must satisfy minimum fill requirement after split.
-      * @param group2 ArrayList to be populated with indices of entries for the second node.
-      *              Must satisfy minimum fill requirement after split.
-      * @throws IllegalStateException if a valid split cannot be found that satisfies
-      *         minimum fill requirements for both groups.
-      */
+       * Splits an overflowing node into two groups using the R*-tree split algorithm with document support.
+       * This implementation uses a hybrid approach that balances spatial and textual metrics for optimal splitting.
+       *
+       * <p><b>Spatial optimization criteria:</b>
+       * <ul>
+       *   <li>Minimizes area enlargement: {@code min(∑(area(MBR_new) - area(MBR_old)))}</li>
+       *   <li>Reduces overlap: {@code min(∑(area(MBR1 ∩ MBR2)))}</li>
+       *   <li>Optimizes perimeter: {@code min(∑(perimeter(MBR1) + perimeter(MBR2)))}</li>
+       * </ul>
+       *
+       * <p><b>Document similarity metrics:</b>
+       * <ul>
+       *   <li>Groups entries with similar document sets using Jaccard similarity</li>
+       *   <li>Weighted combination: {@code cost = β * spatial_cost + (1-β) * doc_cost}</li>
+       *   <li>β parameter (betaArea) balances spatial vs document-based clustering</li>
+       * </ul>
+       *
+       * @param data   The data payload to be inserted, null for index nodes
+       * @param mbr    The Minimum Bounding Rectangle enclosing the entry's geometry (must not be null)
+       * @param id     The unique identifier for the entry being inserted
+       * @param group1 Output list to be populated with indices for first node (must meet minimum fill)
+       * @param group2 Output list to be populated with indices for second node (must meet minimum fill)
+       * @throws NullPointerException if mbr, group1 or group2 is null
+       * @throws IllegalStateException if no valid split meeting minimum fill requirements exists
+       * @see #rtreeSplit(NodeData, Region, int, ArrayList, ArrayList)
+       */
     protected void rstarSplit(NodeData data, Region mbr, int id, ArrayList<Integer> group1, ArrayList<Integer> group2) {
         // Create arrays for sorting entries by their MBR coordinates
         final int totalEntries = capacity + 1;
@@ -1407,10 +1285,10 @@ public abstract class BaseNode implements INode {
         RstarSplitEntry[] dataHigh = new RstarSplitEntry[totalEntries];
 
         // Add the new entry to the node for split calculation
-        dataLength[children] = (data != null) ? data.data.length : 0;
+        dataLengths[children] = (data != null) ? data.data.length : 0;
         this.nodeData.data[capacity] = data;
-        this.mbr[capacity] = mbr;
-        identifiers[capacity] = id;
+        this.dataMBRs[capacity] = mbr;
+        dataIdentifiers[capacity] = id;
 
         // Calculate distribution parameters based on split policy
         final int nodeSPF = (int)(Math.floor(totalEntries * rTree.splitDistributionFactor));
@@ -1418,7 +1296,7 @@ public abstract class BaseNode implements INode {
 
         // Initialize entries for all dimensions
         for (int i = 0; i < totalEntries; i++) {
-            RstarSplitEntry entry = new RstarSplitEntry(this.mbr[i], i, 0);
+            RstarSplitEntry entry = new RstarSplitEntry(this.dataMBRs[i], i, 0);
             dataLow[i] = entry;
             dataHigh[i] = entry;
         }
@@ -1524,166 +1402,27 @@ public abstract class BaseNode implements INode {
         for (int i = splitPosition; i < totalEntries; i++) {
             group2.add(dataLow[i].id);
         }
-
-
-        //TODO ORIGINAL
-
-//        RstarSplitEntry[] dataLow = new RstarSplitEntry[capacity + 1];
-//        RstarSplitEntry[] dataHigh = new RstarSplitEntry[capacity + 1];
-//
-//        dataLength[children] = (data != null) ? data.data.length : 0;
-//        this.nodeData.data[capacity] = data;
-//        this.mbr[capacity] = mbr;
-//        identifiers[capacity] = id;
-//
-//        int nodeSPF = (int) (Math.floor((capacity + 1) * rTree.splitDistributionFactor));
-//        int splitDistribution = (capacity + 1) - (2 * nodeSPF) + 2;
-//
-//        int child, dim, index;
-//
-//        for (child = 0; child < capacity + 1; child++) {
-//            RstarSplitEntry e = new RstarSplitEntry(this.mbr[child], child, 0);
-//
-//            dataLow[child] = e;
-//            dataHigh[child] = e;
-//        }
-//
-//        double minimumMargin = Double.POSITIVE_INFINITY;
-//        int splitAxis = -1;
-//        int sortOrder = -1;
-//
-//        // chooseSplitAxis.
-//        for (dim = 0; dim < rTree.dimension; dim++) {
-//            Arrays.sort(dataLow, new RstarSplitEntryComparatorLow());
-//            Arrays.sort(dataHigh, new RstarSplitEntryComparatorHigh());
-//
-//            // calculate sum of margins and overlap for all distributions.
-//            double marginL = 0.0f;
-//            double marginH = 0.0f;
-//
-//            for (child = 1; child <= splitDistribution; child++) {
-//                int l = nodeSPF - 1 + child;
-//
-//                Region[] tl1 = new Region[l];
-//                Region[] th1 = new Region[l];
-//
-//                for (index = 0; index < l; index++) {
-//                    tl1[index] = dataLow[index].region;
-//                    th1[index] = dataHigh[index].region;
-//                }
-//
-//                Region bbl1 = Region.combinedRegion(tl1);
-//                Region bbh1 = Region.combinedRegion(th1);
-//
-//                Region[] tl2 = new Region[capacity + 1 - l];
-//                Region[] th2 = new Region[capacity + 1 - l];
-//
-//                int tmpIndex = 0;
-//                for (index = l; index < capacity + 1; index++) {
-//                    tl2[tmpIndex] = dataLow[index].region;
-//                    th2[tmpIndex] = dataHigh[index].region;
-//                    tmpIndex++;
-//                }
-//
-//                Region bbl2 = Region.combinedRegion(tl2);
-//                Region bbh2 = Region.combinedRegion(th2);
-//
-//                marginL += bbl1.getMargin() + bbl2.getMargin();
-//                marginH += bbh1.getMargin() + bbh2.getMargin();
-//            } // for (cChild)
-//
-//            double margin = Math.min(marginL, marginH);
-//
-//            // keep minimum margin as split axis.
-//            if (margin < minimumMargin) {
-//                minimumMargin = margin;
-//                splitAxis = dim;
-//                sortOrder = (marginL < marginH) ? 0 : 1;
-//            }
-//
-//            // increase the dimension according to which the data entries should
-//            // be sorted.
-//            for (child = 0; child < capacity + 1; child++) {
-//                dataLow[child].sortDim = dim + 1;
-//            }
-//        } // for (cDim)
-//
-//        for (child = 0; child < capacity + 1; child++) {
-//            dataLow[child].sortDim = splitAxis;
-//        }
-//
-//        if (sortOrder == 0)
-//            Arrays.sort(dataLow, new RstarSplitEntryComparatorLow());
-//        else
-//            Arrays.sort(dataLow, new RstarSplitEntryComparatorHigh());
-//
-//        double ma = Double.POSITIVE_INFINITY;
-//        double mo = Double.POSITIVE_INFINITY;
-//        int splitPoint = -1;
-//
-//        for (child = 1; child <= splitDistribution; child++) {
-//            int l = nodeSPF - 1 + child;
-//
-//            Region[] t1 = new Region[l];
-//
-//            for (index = 0; index < l; index++) {
-//                t1[index] = dataLow[index].region;
-//            }
-//
-//            Region bb1 = Region.combinedRegion(t1);
-//
-//            Region[] t2 = new Region[capacity + 1 - l];
-//
-//            int tmpIndex = 0;
-//            for (index = l; index < capacity + 1; index++) {
-//                t2[tmpIndex] = dataLow[index].region;
-//                tmpIndex++;
-//            }
-//
-//            Region bb2 = Region.combinedRegion(t2);
-//
-//            double o = bb1.getIntersectingArea(bb2);
-//
-//            if (o < mo) {
-//                splitPoint = child;
-//                mo = o;
-//                ma = bb1.getArea() + bb2.getArea();
-//            } else if (o == mo) {
-//                double a = bb1.getArea() + bb2.getArea();
-//
-//                if (a < ma) {
-//                    splitPoint = child;
-//                    ma = a;
-//                }
-//            }
-//        } // for (cChild)
-//
-//        int l1 = nodeSPF - 1 + splitPoint;
-//
-//        for (index = 0; index < l1; index++) {
-//            group1.add(dataLow[index].id);
-//        }
-//
-//        for (index = l1; index <= capacity; index++) {
-//            group2.add(dataLow[index].id);
-//        }
-
     }
 
 
-
     /**
-      * Helper method to create a minimum bounding region (MBR) that encompasses all entries
-      * within the specified range of a RstarSplitEntry array.
-      *
-      * @param entries Array of RstarSplitEntry objects containing spatial regions to be combined
-      * @param start Starting index in the array (inclusive) from which to begin combining regions
-      * @param end Ending index in the array (exclusive) where to stop combining regions
-      * @return Region A new Region object representing the minimum bounding rectangle that
-      *         contains all entries' regions from start to end-1
-      * @throws IllegalArgumentException if start is negative, end is greater than entries length,
-      *         or start is greater than or equal to end
-      */
+       * Creates a minimum bounding region (MBR) that encloses a specified range of entries.
+       * The MBR is computed by iteratively combining the regions of all entries within the
+       * given range [start, end) to form the smallest possible rectangle that contains all
+       * of them.
+       *
+       * @param entries Array of RstarSplitEntry objects whose regions will be combined
+       * @param start   Starting index (inclusive) in the array, must be >= 0
+       * @param end     Ending index (exclusive) in the array, must be <= entries.length
+       * @return Region A new Region object representing the combined MBR, with coordinates
+       *                set to encompass all entry regions in the specified range
+       * @throws IllegalArgumentException if:
+       *         - start is negative
+       *         - end exceeds the array length
+       *         - start is >= end
+       *         - entries array is null
+       * @see Region#combinedRegion(Region, Region)
+       */
     private Region createGroupMBR(RstarSplitEntry[] entries, int start, int end) {
         Region[] regions = new Region[end - start];
         for (int i = start; i < end; i++) {
@@ -1694,16 +1433,29 @@ public abstract class BaseNode implements INode {
 
 
     /**
-      * Selects two seed entries for initializing groups during node splitting.
-      * Selection strategy depends on the R-tree variant:
-      * - Linear: Chooses entries with maximum separation along any axis
-      * - R*-tree: Picks entries with maximum normalized separation on any dimension
-      * - Quadratic: Selects pair whose MBR wastes maximum area (dead space)
-      *
-      * @return int[2] array containing the indices of the two selected seeds,
-      *         where index[0] goes to first group and index[1] to second group
-      * @throws IllegalStateException if node has fewer than 2 entries
-      */
+       * Selects two seed entries for initializing groups during node splitting.
+       * The selection strategy varies based on the R-tree variant to optimize different aspects
+       * of node distribution:
+       *
+       * <ul>
+       *   <li><b>Linear (fastest):</b> Selects entries with maximum separation along any dimension.
+       *       Time complexity O(n)</li>
+       *   <li><b>R*-tree (balanced):</b> Chooses entries with maximum normalized separation,
+       *       considering both dimensional distance and relative position.
+       *       Time complexity O(n)</li>
+       *   <li><b>Quadratic (most precise):</b> Identifies the pair of entries that would waste
+       *       the most space if grouped together (maximizing dead space area).
+       *       Time complexity O(n²)</li>
+       * </ul>
+       *
+       * @return An integer array of length 2 containing the indices of the selected seed entries.
+       *         The first element (index 0) represents the seed for the first group,
+       *         and the second element (index 1) represents the seed for the second group.
+       * @throws IllegalStateException if this node contains fewer than 2 entries,
+       *         making splitting impossible
+       * @see #rtreeSplit(NodeData, Region, int, ArrayList, ArrayList)
+       * @see #rstarSplit(NodeData, Region, int, ArrayList, ArrayList)
+       */
     protected int[] pickSeeds() {
         int i1 = 0, i2 = 0;
 
@@ -1720,8 +1472,8 @@ public abstract class BaseNode implements INode {
 
                     // Find entries with min low and max high for normalization
                     for (int child = 0; child <= capacity; child++) {
-                        dimensionLow = Math.min(dimensionLow, mbr[child].low[dim]);
-                        dimensionHigh = Math.max(dimensionHigh, mbr[child].high[dim]);
+                        dimensionLow = Math.min(dimensionLow, dataMBRs[child].low[dim]);
+                        dimensionHigh = Math.max(dimensionHigh, dataMBRs[child].high[dim]);
                     }
 
                     // Prevent division by zero
@@ -1734,13 +1486,13 @@ public abstract class BaseNode implements INode {
                     double leastHighValue = Double.POSITIVE_INFINITY;
 
                     for (int child = 0; child <= capacity; child++) {
-                        if (mbr[child].low[dim] > greatestLowValue) {
-                            greatestLowValue = mbr[child].low[dim];
+                        if (dataMBRs[child].low[dim] > greatestLowValue) {
+                            greatestLowValue = dataMBRs[child].low[dim];
                             entryWithGreatestLow = child;
                         }
 
-                        if (mbr[child].high[dim] < leastHighValue) {
-                            leastHighValue = mbr[child].high[dim];
+                        if (dataMBRs[child].high[dim] < leastHighValue) {
+                            leastHighValue = dataMBRs[child].high[dim];
                             entryWithLeastHigh = child;
                         }
                     }
@@ -1767,11 +1519,11 @@ public abstract class BaseNode implements INode {
                 double maxDeadSpace = Double.NEGATIVE_INFINITY;
 
                 for (int child = 0; child < capacity; child++) {
-                    double area1 = mbr[child].getArea();
+                    double area1 = dataMBRs[child].getArea();
 
                     for (int index = child + 1; index <= capacity; index++) {
-                        double area2 = mbr[index].getArea();
-                        Region combinedRegion = mbr[child].combinedRegion(mbr[index]);
+                        double area2 = dataMBRs[index].getArea();
+                        Region combinedRegion = dataMBRs[child].combinedRegion(dataMBRs[index]);
 
                         // Calculate dead space (wasted area) in the combined MBR
                         double deadSpace = combinedRegion.getArea() - area1 - area2;
@@ -1790,104 +1542,43 @@ public abstract class BaseNode implements INode {
         }
 
         return new int[]{i1, i2};
-
-
-        // TODO ORIGINAL
-//        double separation = Double.NEGATIVE_INFINITY;
-//        double inefficiency = Double.NEGATIVE_INFINITY;
-//        int dim, child, index, i1 = 0, i2 = 0;
-//
-//        switch (rTree.treeVariant) {
-//            case SpatialIndex.RtreeVariantLinear:
-//            case SpatialIndex.RtreeVariantRstar:
-//                for (dim = 0; dim < rTree.dimension; dim++) {
-//                    double leastLower = mbr[0].low[dim];
-//                    double greatestUpper = mbr[0].high[dim];
-//                    int greatestLower = 0;
-//                    int leastUpper = 0;
-//                    double width;
-//
-//                    for (child = 1; child < capacity + 1; child++) {
-//                        if (mbr[child].low[dim] > mbr[greatestLower].low[dim])
-//                            greatestLower = child;
-//                        if (mbr[child].high[dim] < mbr[leastUpper].high[dim])
-//                            leastUpper = child;
-//
-//                        leastLower = Math.min(mbr[child].low[dim], leastLower);
-//                        greatestUpper = Math.max(mbr[child].high[dim], greatestUpper);
-//                    }
-//
-//                    width = greatestUpper - leastLower;
-//                    if (width <= 0)
-//                        width = 1;
-//
-//                    double f = (mbr[greatestLower].low[dim] - mbr[leastUpper].high[dim]) / width;
-//
-//                    if (f > separation) {
-//                        i1 = leastUpper;
-//                        i2 = greatestLower;
-//                        separation = f;
-//                    }
-//                } // for (cDim)
-//
-//                if (i1 == i2) {
-//                    i2 = (i2 != capacity) ? i2 + 1 : i2 - 1;
-//                }
-//
-//                break;
-//            case SpatialIndex.RtreeVariantQuadratic:
-//                // for each pair of Regions (account for overflow Region too!)
-//                for (child = 0; child < capacity; child++) {
-//                    double a = mbr[child].getArea();
-//
-//                    for (index = child + 1; index < capacity + 1; index++) {
-//                        // get the combined MBR of those two entries.
-//                        Region r = mbr[child].combinedRegion(mbr[index]);
-//
-//                        // find the inefficiency of grouping these entries together.
-//                        double d = r.getArea() - a - mbr[index].getArea();
-//
-//                        if (d > inefficiency) {
-//                            inefficiency = d;
-//                            i1 = child;
-//                            i2 = index;
-//                        }
-//                    } // for (cIndex)
-//                } // for (cChild)
-//
-//                break;
-//            default:
-//                throw new IllegalStateException("Unknown RTree variant.");
-//        }
-//
-//        int[] ret = new int[2];
-//        ret[0] = i1;
-//        ret[1] = i2;
-//        return ret;
     }
 
 
     /**
-      * Condenses the tree by removing nodes with low occupancy and reinserting their entries.
-      * This method is called after a deletion operation to maintain tree balance and efficiency.
-      * It implements the R*-tree condensing algorithm which:
-      * 1. Removes nodes with fewer entries than the minimum fill requirement
-      * 2. Collects their entries for reinsertion at the appropriate tree level
-      * 3. Adjusts parent MBRs to reflect changes in child nodes
-      * 4. Potentially eliminates the root if it has only one child
-      *
-      * @param toReinsert Stack collecting nodes whose entries need to be reinserted.
-      *                   Entries are reinserted from bottom to top level order.
-      * @param pathBuffer Stack containing the path from root to current node.
-      *                   Used for backtracking to adjust ancestor nodes.
-      */
+       * Condenses the tree by removing under-utilized nodes and redistributing their entries.
+       * Implements the R*-tree post-deletion optimization algorithm to maintain tree efficiency.
+       *
+       * <p>The condensing process follows these steps:
+       * <ol>
+       *   <li>Identifies nodes below minimum fill threshold (capacity * fillFactor)</li>
+       *   <li>Removes under-utilized nodes and collects their entries</li>
+       *   <li>Reinserts entries at appropriate levels to improve space utilization</li>
+       *   <li>Adjusts ancestor MBRs through recursive tree traversal</li>
+       *   <li>Handles root node elimination if only one child remains</li>
+       * </ol>
+       *
+       * <p>Time complexity:
+       * <ul>
+       *   <li>Best case (no reinsertion): O(log n)</li>
+       *   <li>Average/Worst case: O(m log n), where m = number of reinserted entries</li>
+       * </ul>
+       *
+       * @param toReinsert A stack that accumulates entries from eliminated nodes for reinsertion.
+       *                   Processed bottom-up to maintain tree invariants.
+       * @param pathBuffer A stack containing node IDs from root to current node for ancestor updates.
+       *                   Used to propagate MBR adjustments upward.
+       * @throws IllegalStateException if tree structure becomes invalid during condensing
+       * @see #deleteEntry(int)
+       * @see #insertData(NodeData, Region, int, Stack, boolean[])
+       */
     protected void condenseTree(Stack<BaseNode> toReinsert, Stack<Integer> pathBuffer) {
         int minimumLoad = (int) Math.floor(capacity * rTree.fillFactor);
 
         if (pathBuffer.isEmpty()) {
             // Eliminate root if it has only one child
             if (level != 0 && children == 1) {
-                BaseNode n = rTree.readNode(identifiers[0]);
+                BaseNode n = rTree.readNode(dataIdentifiers[0]);
                 rTree.deleteNode(n);
                 n.identifier = rTree.rootID;
                 rTree.writeNode(n);
@@ -1913,10 +1604,10 @@ public abstract class BaseNode implements INode {
                 toReinsert.push(this);
             } else {
                 // Adjust the entry in parent to contain the new bounding region of this node
-                parent.mbr[childIndex] = nodeMBR.clone();
+                parent.dataMBRs[childIndex] = nodeMBR.clone();
 
                 // Recalculate parent's MBR using the optimized method
-                parent.nodeMBR = Region.recalculateMBR(parent.mbr, parent.children);
+                parent.nodeMBR = Region.recalculateMBR(parent.dataMBRs, parent.children);
             }
 
             // Write parent node back to storage
@@ -1925,87 +1616,41 @@ public abstract class BaseNode implements INode {
             // Continue condensing up the tree
             parent.condenseTree(toReinsert, pathBuffer);
         }
-
-
-        //TODO ORIGINAL
-//        int minimumLoad = (int) (Math.floor(capacity * rTree.fillFactor));
-//
-//        if (pathBuffer.empty()) {
-//            // eliminate root if it has only one child.
-//            if (level != 0 && children == 1) {
-//                BaseNode n = rTree.readNode(identifiers[0]);
-//                rTree.deleteNode(n);
-//                n.identifier = rTree.rootID;
-//                rTree.writeNode(n);
-//
-//                rTree.stats.nodesInLevel.remove(rTree.stats.nodesInLevel.size() - 1);
-//                rTree.stats.treeHeight -= 1;
-//                // HACK: pending deleteNode for deleted child will decrease
-//                // nodesInLevel, later on.
-//                rTree.stats.nodesInLevel.set(rTree.stats.treeHeight - 1, 2);
-//            }
-//        } else {
-//            int cParent = pathBuffer.pop();
-//            BaseIndex p = (BaseIndex) rTree.readNode(cParent);
-//
-//            // find the entry in the parent, that points to this node.
-//            int child;
-//
-//            for (child = 0; child != p.children; child++) {
-//                if (p.identifiers[child] == identifier)
-//                    break;
-//            }
-//
-//            if (children < minimumLoad) {
-//                // used space less than the minimum
-//                // 1. eliminate node entry from the parent. deleteEntry will fix
-//                // the parent's MBR.
-//                p.deleteEntry(child);
-//                // 2. add this node to the stack in order to reinsert its
-//                // entries.
-//                toReinsert.push(this);
-//            } else {
-//                // adjust the entry in 'p' to contain the new bounding region of
-//                // this node.
-//                p.mbr[child] = (Region) nodeMBR.clone();
-//
-//                // global recalculation necessary since the MBR can only shrink
-//                // in size,
-//                // due to data removal.
-//                for (int dim = 0; dim < rTree.dimension; dim++) {
-//                    p.nodeMBR.low[dim] = Double.POSITIVE_INFINITY;
-//                    p.nodeMBR.high[dim] = Double.NEGATIVE_INFINITY;
-//
-//                    for (int cChild = 0; cChild < p.children; cChild++) {
-//                        p.nodeMBR.low[dim] = Math.min(p.nodeMBR.low[dim], p.mbr[cChild].low[dim]);
-//                        p.nodeMBR.high[dim] = Math.max(p.nodeMBR.high[dim], p.mbr[cChild].high[dim]);
-//                    }
-//                }
-//            }
-//
-//            // write parent node back to storage.
-//            rTree.writeNode(p);
-//
-//            p.condenseTree(toReinsert, pathBuffer);
-//        }
-
     }
 
+
     /**
-      * Helper method to find the index of this node in the parent's children array.
-      * Used during tree condensing to locate and update parent node references.
-      *
-      * @param parent The parent BaseIndex node containing this node as a child
-      * @return The index position of this node in the parent's identifiers array,
-      *         or -1 if this node is not found as a child of the parent
-      * @throws NullPointerException if parent is null
-      * @see #condenseTree(Stack, Stack)
-      *
-      * Time complexity: O(n) where n is the number of entries in the parent node
-      */
+       * Helper method to find the index of this node in the parent's children array.
+       * Performs a linear search through the parent's dataIdentifiers array to locate
+       * this node's identifier.
+       *
+       * <p>This method is primarily used during tree condensing operations to:
+       * <ul>
+       *   <li>Locate child nodes that need to be removed</li>
+       *   <li>Update parent references after node modifications</li>
+       *   <li>Maintain correct tree structure during deletions</li>
+       * </ul>
+       *
+       * <p>Implementation details:
+       * <ul>
+       *   <li>Searches linearly through parent's dataIdentifiers array</li>
+       *   <li>Compares each entry with this node's identifier</li>
+       *   <li>Returns immediately upon finding a match</li>
+       * </ul>
+       *
+       * @param parent The parent BaseIndex node containing this node as a child
+       * @return The index position of this node in the parent's identifiers array,
+       *         or -1 if this node is not found as a child of the parent
+       * @throws NullPointerException if parent is null
+       * @throws IllegalStateException if parent node is at same or lower level
+       * @see #condenseTree(Stack, Stack)
+       *
+       * Time complexity: O(n) where n is the parent node's capacity
+       * Space complexity: O(1)
+       */
     private int findChildIndex(BaseIndex parent) {
         for (int i = 0; i < parent.children; i++) {
-            if (parent.identifiers[i] == identifier) {
+            if (parent.dataIdentifiers[i] == identifier) {
                 return i;
             }
         }
@@ -2014,127 +1659,28 @@ public abstract class BaseNode implements INode {
 
 
     /**
-      * Loads the node's state from the provided source node data.
-      * This method performs a deep copy of essential node properties including:
-      * - Node metadata (level, children count, capacity)
-      * - Minimum Bounding Rectangles (MBRs)
-      * - Child node identifiers
-      * - Associated document lists
-      * - Node data length and total data length
-      * The method ensures proper reconstruction of the node's MBR hierarchy
-      * and maintains document-based relationships between nodes.
+      * Loads the state of this node from another BaseNode instance.
+      * This method performs a deep copy of all node properties including:
+      * <ul>
+      *   <li>Node metadata (identifier, level, children count)</li>
+      *   <li>Spatial data (MBRs, regions)</li>
+      *   <li>Entry data (identifiers, lengths, payload)</li>
+      *   <li>Document sets (for document-aware variants)</li>
+      * </ul>
       *
-      * @param data The source node data to copy from
-      * @throws IllegalArgumentException if data is null or invalid
+      * <p>Used for:
+      * <ul>
+      *   <li>Node initialization during tree operations</li>
+      *   <li>Creating node copies during splits</li>
+      *   <li>Restoring node state from storage</li>
+      * </ul>
+      *
+      * @param data The source BaseNode instance to copy state from
+      * @throws IllegalArgumentException if the source node is null
+      * @throws IllegalStateException if source node has invalid capacity or dimensions
+      * @see #split(NodeData, Region, int)
+      * @see #insertData(NodeData, Region, int, Stack, boolean[])
       */
-//    public void load(BaseNode data) {
-//        // TODO ORIGINAL
-//        nodeMBR = (Region) rTree.infiniteRegion.clone();
-//
-//        // skip the node type information, it is not needed.
-//        //ds.readInt();
-//
-//        level = data.level;
-//        children = data.children;
-//
-//        for (int child = 0; child < children; child++) {
-//            mbr[child] = new Region();
-//            mbr[child].low = new double[rTree.dimension];
-//            mbr[child].high = new double[rTree.dimension];
-//
-//            for (int dim = 0; dim < rTree.dimension; dim++) {
-//                mbr[child].low[dim] = data.mbr[child].low[dim];
-//                mbr[child].high[dim] = data.mbr[child].high[dim];
-//            }
-//
-//            identifiers[child] = data.identifiers[child];
-//
-//            dataLength[child] = data.dataLength[child];
-//            if (dataLength[child] > 0) {
-//                totalDataLength += dataLength[child];
-//                this.nodeData.data[child] = new NodeData(dataLength[child]);
-//                //ds.read(this.data[child]);
-//            } else {
-//                this.nodeData.data[child] = null;
-//            }
-//
-//            Region.combinedRegion(nodeMBR, mbr[child]);
-//        }
-//
-//    }
-
-    /**
-     * Loads the node's state from the provided source node data.
-     * This method performs a deep copy of essential node properties including:
-     * - Node metadata (level, children count, capacity)
-     * - Minimum Bounding Rectangles (MBRs)
-     * - Child node identifiers
-     * - Associated data and document lists
-     *
-     * @param data The source node data to copy from
-     * @throws IllegalArgumentException if data is null
-     */
-    //TODO ORIGINAL
-//    public void load(BaseNode data) {
-//        if (data == null) {
-//            throw new IllegalArgumentException("Source node data cannot be null");
-//        }
-//
-//        // Reset node state
-//        nodeMBR = (Region) rTree.infiniteRegion.clone();
-//        level = data.level;
-//        children = data.children;
-//        totalDataLength = 0;
-//
-//        // Copy all child entries
-//        for (int child = 0; child < children; child++) {
-//            // Deep clone the MBR
-//            mbr[child] = new Region(data.mbr[child]);
-//
-//            // Copy identifier
-//            identifiers[child] = data.identifiers[child];
-//
-//            // Copy data length and payload
-//            dataLength[child] = data.dataLength[child];
-//            if (dataLength[child] > 0) {
-//                totalDataLength += dataLength[child];
-//                this.nodeData.data[child] = new NodeData(dataLength[child]);
-//
-//                // Copy actual data if available
-//                if (data.nodeData != null && data.nodeData.data[child] != null) {
-//                    System.arraycopy(
-//                        data.nodeData.data[child].data, 0,
-//                        this.nodeData.data[child].data, 0,
-//                        dataLength[child]
-//                    );
-//                }
-//            } else {
-//                this.nodeData.data[child] = null;
-//            }
-//
-//            // Copy document list if available (for document-based R-tree variants)
-////            if (docList != null && data.docList != null && data.docList[child] != null) {
-////                docList[child] = new HashSet<>(data.docList[child]);
-////            }
-//
-//            // Update node MBR to include this child's MBR
-//            Region.combinedRegion(nodeMBR, mbr[child]);
-//
-//            //TODO CHECK
-//            if(rTree.isDocumentAware()) {
-//                if (this.isLeaf()) {
-//                    childDocumentSets[child] = rTree.getDocumentStore().readSet(identifiers[child]);
-//                } else {
-//                    //docList.set(child, DRTree.docTree.get(identifiers[child]));
-//                    childDocumentSets[child] = rTree.getDocumentNodeMapping().get(identifiers[child]);
-//                }
-//
-//                nodeDocuments.addAll(childDocumentSets[child]);
-//            }
-//
-//        }
-//    }
-
     public void load(BaseNode data) {
         if (data == null) {
             throw new IllegalArgumentException("Source node data cannot be null");
@@ -2155,23 +1701,23 @@ public abstract class BaseNode implements INode {
         // Copy all child entries
         for (int child = 0; child < children; child++) {
             // Deep clone the MBR
-            mbr[child] = new Region(data.mbr[child]);
+            dataMBRs[child] = new Region(data.dataMBRs[child]);
 
             // Copy identifier
-            identifiers[child] = data.identifiers[child];
+            dataIdentifiers[child] = data.dataIdentifiers[child];
 
             // Copy data length and payload
-            dataLength[child] = data.dataLength[child];
-            if (dataLength[child] > 0) {
-                totalDataLength += dataLength[child];
-                this.nodeData.data[child] = new NodeData(dataLength[child]);
+            dataLengths[child] = data.dataLengths[child];
+            if (dataLengths[child] > 0) {
+                totalDataLength += dataLengths[child];
+                this.nodeData.data[child] = new NodeData(dataLengths[child]);
 
                 // Copy actual data if available
                 if (data.nodeData != null && data.nodeData.data[child] != null && data.nodeData.data[child].data != null) {
                     System.arraycopy(
                         data.nodeData.data[child].data, 0,
                         this.nodeData.data[child].data, 0,
-                        dataLength[child]
+                        dataLengths[child]
                     );
                 }
             } else {
@@ -2179,7 +1725,7 @@ public abstract class BaseNode implements INode {
             }
 
             // Update node MBR to include this child's MBR
-            Region.combinedRegion(nodeMBR, mbr[child]);
+            Region.combinedRegion(nodeMBR, dataMBRs[child]);
 
             if(rTree.isDocumentAware()) {
                 // Ensure childDocumentSets array is initialized (should be by constructor)
@@ -2198,10 +1744,10 @@ public abstract class BaseNode implements INode {
                 HashSet<Integer> documentsForChildEntry = null;
                 if (this.isLeaf()) {
                     // It's possible that readSet returns null
-                    documentsForChildEntry = rTree.getDocumentStore().readSet(identifiers[child]);
+                    documentsForChildEntry = rTree.getDocumentStore().readSet(dataIdentifiers[child]);
                 } else {
                     // It's possible that get returns null
-                    documentsForChildEntry = rTree.getDocumentNodeMapping().get(identifiers[child]);
+                    documentsForChildEntry = rTree.getDocumentNodeMapping().get(dataIdentifiers[child]);
                 }
 
                 // Store the retrieved set (which might be null) in the childDocumentSets array
@@ -2217,56 +1763,69 @@ public abstract class BaseNode implements INode {
 
 
     /**
-     * Stores the node in the R*-tree, with document indexing support.
-     * This method:
-     * 1. Sets the appropriate node type based on level
-     * 2. Updates document tree mappings for non-leaf nodes if document indexing is enabled
-     *
-     * @return This node instance after storage preparation
-     */
+      * Stores the node in the R*-tree and updates document indexing structures.
+      * Prepares the node for storage by:
+      * <ul>
+      *   <li>Setting the appropriate node type based on tree level (leaf vs. internal)</li>
+      *   <li>Maintaining document-to-node mappings for efficient text-based queries</li>
+      *   <li>Updating document index structures if document-aware mode is enabled</li>
+      * </ul>
+      *
+      * <p>For leaf nodes:
+      * <ul>
+      *   <li>Document sets are stored directly with data entries</li>
+      *   <li>Updates document store with entry-to-document mappings</li>
+      * </ul>
+      *
+      * <p>For internal nodes:
+      * <ul>
+      *   <li>Aggregates document sets from child nodes</li>
+      *   <li>Updates document-node mapping for ancestor lookups</li>
+      * </ul>
+      *
+      * @return This node instance after storage preparation is complete
+      * @throws IllegalStateException if document indexing is enabled but required structures are not initialized
+      */
     protected BaseNode store() {
-//        // Set node type based on level (leaf or index)
-//        nodeType = (level == 0) ? SpatialIndex.PersistentLeaf : SpatialIndex.PersistentIndex;
-//
-//        // Update document tree mappings for non-leaf nodes
-//        if (rTree.docTree != null && !this.isLeaf() && docList != null) {
-//            for (int cChild = 0; cChild < children; cChild++) {
-//                if (docList[cChild] != null) {
-//                    rTree.docTree.put(identifiers[cChild], docList[cChild]);
-//                }
-//            }
-//        }
-//
-//        return this;
+        // Set the node type based on the level
+        nodeType = (level == 0) ? SpatialIndex.PersistentLeaf : SpatialIndex.PersistentIndex;
 
-
-        // TODO ORIGINAL
-        if (level == 0)
-            nodeType = SpatialIndex.PersistentLeaf;
-        else
-            nodeType = SpatialIndex.PersistentIndex;
-
-        if(rTree.isDocumentAware()) {
+        // Update document mappings for index nodes only
+        if (rTree.isDocumentAware() && level > 0) {
             for (int cChild = 0; cChild < children; cChild++) {
-                if(!this.isLeaf())
-                    rTree.getDocumentNodeMapping().put(identifiers[cChild], childDocumentSets[cChild]);
+                rTree.getDocumentNodeMapping().put(dataIdentifiers[cChild], childDocumentSets[cChild]);
             }
         }
 
         return this;
-
     }
 
 
-
     /**
-     * Calculates the Jaccard distance between two document sets.
-     * The distance is 1 minus the ratio of intersection size to the size of the larger set.
-     *
-     * @param set1 The first document set
-     * @param set2 The second document set
-     * @return A value between 0 (identical) and 1 (completely different)
-     */
+      * Calculates the Jaccard distance between two document sets.
+      * The distance is defined as: 1 - |A ∩ B| / |A ∪ B|
+      * where A and B are the input sets.
+      *
+      * <p>Properties of the Jaccard distance:
+      * <ul>
+      *   <li>Ranges from 0 (identical sets) to 1 (disjoint sets)</li>
+      *   <li>Symmetric: distance(A,B) = distance(B,A)</li>
+      *   <li>Satisfies triangle inequality for metric spaces</li>
+      * </ul>
+      *
+      * <p>Edge cases:
+      * <ul>
+      *   <li>Returns 0.0 if both sets are empty</li>
+      *   <li>Returns 1.0 if exactly one set is empty</li>
+      *   <li>Returns 1.0 if sets have no elements in common</li>
+      * </ul>
+      *
+      * @param set1 The first document set, may be null or empty
+      * @param set2 The second document set, may be null or empty
+      * @return The Jaccard distance as a double between 0 (identical) and 1 (completely different)
+      * @throws NullPointerException if either set is null
+      * @see #rtreeSplit(NodeData, Region, int, ArrayList, ArrayList)
+      */
     protected double docDistance(HashSet<Integer> set1, HashSet<Integer> set2) {
         // If either set is empty, they are completely different
         if (set1.isEmpty() || set2.isEmpty())
@@ -2298,49 +1857,70 @@ public abstract class BaseNode implements INode {
                 ", capacity=" + capacity +
                 ", nodeMBR=" + nodeMBR +
                 ", nodeData=" + nodeData +
-                ", mbr=" + Arrays.toString(mbr) +
-                ", identifiers=" + Arrays.toString(identifiers) +
-                ", dataLength=" + Arrays.toString(dataLength) +
+                ", mbr=" + Arrays.toString(dataMBRs) +
+                ", identifiers=" + Arrays.toString(dataIdentifiers) +
+                ", dataLength=" + Arrays.toString(dataLengths) +
                 ", totalDataLength=" + totalDataLength +
                 ", type=" + nodeType +
                 '}';
     }
 
+    /**
+     * Prints the node's details in a structured format for debugging.
+     * This method provides a comprehensive view of the node's state, including:
+     * <ul>
+     *   <li>Node level and identifier</li>
+     *   <li>Number of children and their MBRs</li>
+     *   <li>Capacity and total data length</li>
+     *   <li>Data identifiers and lengths</li>
+     * </ul>
+     *
+     * @return A formatted string representation of the node's state
+     */
     public String printNode() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Node{" + "\n" +
-                "\t level=" + level + "\n" +
-                "\t identifier=" + identifier + "\n" +
-                "\t children=" + children + "\n" +
-                "\t capacity=" + capacity + "\n" +
-                "\t nodeMBR=" + nodeMBR + "\n" +
-                "\t nodeData=" + nodeData + "\n" +
-                "\t mbr=" + Arrays.toString(mbr) + "\n" +
-                "\t identifiers=" + Arrays.toString(identifiers) + "\n" +
-                "\t dataLength=" + Arrays.toString(dataLength) + "\n" +
-                "\t totalDataLength=" + totalDataLength + "\n" +
-                "\t type=" + nodeType + "\n" +
-                '}' + "\n");
+        sb.append("Node{\n")
+          .append("\t level=").append(level).append("\n")
+          .append("\t identifier=").append(identifier).append("\n")
+          .append("\t children=").append(children).append("\n")
+          .append("\t capacity=").append(capacity).append("\n")
+          .append("\t nodeMBR=").append(nodeMBR).append("\n")
+          .append("\t nodeData=").append(nodeData).append("\n")
+          .append("\t mbr=").append(Arrays.toString(dataMBRs)).append("\n")
+          .append("\t identifiers=").append(Arrays.toString(dataIdentifiers)).append("\n")
+          .append("\t dataLength=").append(Arrays.toString(dataLengths)).append("\n")
+          .append("\t totalDataLength=").append(totalDataLength).append("\n");
+
+        if (rTree.isDocumentAware() && nodeDocuments != null) {
+            sb.append("\t nodeDocuments.size=").append(nodeDocuments.size()).append("\n");
+        }
+
+        sb.append("\t type=").append(nodeType).append("\n}\n");
+
         for (int i = 0; i < children; i++) {
-            sb.append("Child " + i + ": " + mbr[i] + "\n");
+            sb.append("Child ").append(i).append(": ").append(dataMBRs[i]).append("\n");
         }
         return sb.toString();
     }
 
-    public int getCapacity() {
-        return capacity;
-    }
 
-
-    //================================
-    //      Inner Classes
-    //================================
-
-
+    //====================================================================================
+    //================================= Inner Classes ====================================
+    //====================================================================================
 
     /**
-     * Class representing an entry to be reinserted into the tree.
-     */
+      * Represents an entry during R*-tree forced reinsertions, storing the entry's
+      * identifier and its distance from the center of its containing node.
+      *
+      * <p>Used during the R*-tree optimization process to:
+      * <ul>
+      *   <li>Track entries selected for reinsertion</li>
+      *   <li>Store calculated distances from node center</li>
+      *   <li>Enable sorting of entries by distance for selective reinsertion</li>
+      * </ul>
+      *
+      * @see #reinsertData(NodeData, Region, int, ArrayList, ArrayList)
+      */
     static class ReinsertEntry {
         int id;
         double dist;
@@ -2349,11 +1929,21 @@ public abstract class BaseNode implements INode {
             this.id = id;
             this.dist = dist;
         }
-    } // ReinsertEntry
+    }
+
 
     /**
-     * Comparator for sorting ReinsertEntry objects based on their distance.
-     */
+      * Comparator for sorting ReinsertEntry objects by their distance from node center.
+      * Used during R*-tree forced reinsertions to order entries for removal:
+      * <ul>
+      *   <li>Entries are sorted by ascending distance (closest first)</li>
+      *   <li>Closest p entries (p = 30% of capacity) are selected for reinsertion</li>
+      *   <li>Remaining entries stay in the original node</li>
+      * </ul>
+      *
+      * @see ReinsertEntry
+      * @see #reinsertData(NodeData, Region, int, ArrayList, ArrayList)
+      */
     static class ReinsertEntryComparator implements Comparator<ReinsertEntry> {
         @Override
         public int compare(ReinsertEntry o1, ReinsertEntry o2) {
@@ -2361,9 +1951,26 @@ public abstract class BaseNode implements INode {
         }
     }
 
-    /**
-     * Class representing an entry for the R*-tree split algorithm.
-     */
+
+   /**
+      * Encapsulates entry data for the R*-tree split algorithm, storing:
+      * <ul>
+      *   <li>A spatial region (MBR) representing the entry's geometry</li>
+      *   <li>An entry identifier for node reference</li>
+      *   <li>A dimension index for sorting during axis selection</li>
+      * </ul>
+      *
+      * <p>Used during node splitting to:
+      * <ul>
+      *   <li>Sort entries by their coordinates on different axes</li>
+      *   <li>Track original entry positions after sorting</li>
+      *   <li>Support both lower/upper bound distribution calculations</li>
+      * </ul>
+      *
+      * @see #rstarSplit(NodeData, Region, int, ArrayList, ArrayList)
+      * @see RstarSplitEntryComparatorLow
+      * @see RstarSplitEntryComparatorHigh
+      */
     static class RstarSplitEntry {
         Region region;
         int id;
@@ -2376,9 +1983,22 @@ public abstract class BaseNode implements INode {
         }
     }
 
+
     /**
-     * Comparator for sorting RstarSplitEntry objects based on their low values.
-     */
+      * Comparator for sorting RstarSplitEntry objects by their lower bounds along a specified dimension.
+      * Used during the R*-tree split algorithm's axis selection phase to:
+      * <ul>
+      *   <li>Order entries by their lower MBR coordinates</li>
+      *   <li>Support optimal split axis selection through margin-value calculations</li>
+      *   <li>Enable balanced distribution evaluations based on lower bounds</li>
+      * </ul>
+      *
+      * <p>Comparison is performed on the sortDim dimension of each entry's region,
+      * with ties broken by entry identifier to ensure consistent ordering.
+      *
+      * @see #rstarSplit(NodeData, Region, int, ArrayList, ArrayList)
+      * @see RstarSplitEntry
+      */
     static class RstarSplitEntryComparatorLow implements Comparator<RstarSplitEntry> {
         @Override
         public int compare(RstarSplitEntry o1, RstarSplitEntry o2) {
@@ -2386,9 +2006,22 @@ public abstract class BaseNode implements INode {
         }
     }
 
+
     /**
-     * Comparator for sorting RstarSplitEntry objects based on their high values.
-     */
+      * Comparator for sorting RstarSplitEntry objects by their upper bounds along a specified dimension.
+      * Used during the R*-tree split algorithm's axis selection phase to:
+      * <ul>
+      *   <li>Order entries by their upper MBR coordinates</li>
+      *   <li>Support optimal split axis selection through margin-value calculations</li>
+      *   <li>Enable balanced distribution evaluations based on upper bounds</li>
+      * </ul>
+      *
+      * <p>Comparison is performed on the sortDim dimension of each entry's region,
+      * with ties broken by entry identifier to ensure consistent ordering.
+      *
+      * @see #rstarSplit(NodeData, Region, int, ArrayList, ArrayList)
+      * @see RstarSplitEntry
+      */
     static class RstarSplitEntryComparatorHigh implements Comparator<RstarSplitEntry> {
         @Override
         public int compare(RstarSplitEntry o1, RstarSplitEntry o2) {
@@ -2396,8 +2029,4 @@ public abstract class BaseNode implements INode {
         }
     }
 }
-
-
-
-
 

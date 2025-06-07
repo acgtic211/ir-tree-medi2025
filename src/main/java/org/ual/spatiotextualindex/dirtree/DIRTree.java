@@ -182,13 +182,13 @@ public class DIRTree extends IRTreeBase {
             BaseNode node = readNode(nodeId);
 
             // Check that document collection exists
-            if (node.nodeDocuments == null) {
+            if (node.getNodeDocuments() == null) {
                 logger.error("Node {} has null document collection", nodeId);
                 return false;
             }
 
             // Check docList array
-            if (!node.isLeaf() && node.childDocumentSets == null) {
+            if (!node.isLeaf() && node.getChildDocumentSets() == null) {
                 logger.error("Index node {} has null docList array", nodeId);
                 return false;
             }
@@ -196,14 +196,14 @@ public class DIRTree extends IRTreeBase {
             // Verify document consistency
             HashSet<Integer> aggregatedDocs = new HashSet<>();
             for (int i = 0; i < node.getChildrenCount(); i++) {
-                if (node.childDocumentSets != null && node.childDocumentSets[i] != null) {
-                    aggregatedDocs.addAll(node.childDocumentSets[i]);
+                if (node.getChildDocumentSets() != null && node.getChildDocumentSet(i) != null) {
+                    aggregatedDocs.addAll(node.getChildDocumentSet(i));
                 }
             }
 
-            if (!node.nodeDocuments.equals(aggregatedDocs)) {
+            if (!node.getNodeDocuments().equals(aggregatedDocs)) {
                 logger.warn("Node {} document collection inconsistency: {} vs {}",
-                        nodeId, node.nodeDocuments.size(), aggregatedDocs.size());
+                        nodeId, node.getNodeDocuments().size(), aggregatedDocs.size());
             }
 
             // Queue children for checking if this is an index node

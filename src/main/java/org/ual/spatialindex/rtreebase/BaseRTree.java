@@ -36,30 +36,63 @@ public abstract class BaseRTree implements ISpatialIndex {
     protected int indexCapacity;
     protected int leafCapacity;
 
+    /**
+     * The R*-tree 'p' constant used in the nearly minimum overlap cost algorithm.
+     * This factor determines how many entries are considered in the more detailed
+     * overlap check during node splits, typically a small subset of all entries.
+     *
+     * <p>Reference: Beckmann, N., Kriegel, H. P., Schneider, R., & Seeger, B. (1990).
+     * The R*-tree: an efficient and robust access method for points and rectangles.
+     * In Proceedings of ACM SIGMOD, Section 4.1
+     */
     protected int nearMinimumOverlapFactor;
-    // The R*-Tree 'p' constant, for calculating nearly minimum overlap cost.
-    // [Beckmann, Kriegel, Schneider, Seeger 'The R*-tree: An efficient and
-    // Robust Access Method
-    // for Points and Rectangles, Section 4.1]
 
+    /**
+     * The split distribution factor (M) used in R*-tree node splitting.
+     * This factor determines the number of different distribution combinations
+     * to evaluate when splitting a node.
+     *
+     * <p>Typically set to a small fraction of the node capacity to balance split
+     * quality with computational cost. A larger value results in more thorough
+     * evaluation of possible splits but increases computational overhead.
+     *
+     * <p>Reference: Beckmann, N., Kriegel, H. P., Schneider, R., & Seeger, B. (1990).
+     * The R*-tree: An efficient and robust access method for points and rectangles.
+     * In Proceedings of ACM SIGMOD, Section 4.2
+     */
     protected float splitDistributionFactor;
-    // The R*-Tree 'm' constant, for calculating spliting distributions.
-    // [Beckmann, Kriegel, Schneider, Seeger 'The R*-tree: An efficient and
-    // Robust Access Method
-    // for Points and Rectangles, Section 4.2]
 
+    /**
+     * The reinsert factor used in R*-tree forced reinsertions ('p' constant).
+     * This factor determines what percentage of entries should be removed and
+     * reinserted when handling node overflows.
+     *
+     * <p>The value represents a fraction (typically 0.3) of entries that are
+     * removed from an overflowing node and reinserted into the tree. This
+     * technique helps optimize space utilization and query performance.
+     *
+     * <p>Reference: Beckmann, N., Kriegel, H. P., Schneider, R., & Seeger, B. (1990).
+     * The R*-tree: An efficient and robust access method for points and rectangles.
+     * In Proceedings of ACM SIGMOD, Section 4.3
+     */
     protected float reinsertFactor;
-    // The R*-Tree 'p' constant, for removing entries at reinserts.
-    // [Beckmann, Kriegel, Schneider, Seeger 'The R*-tree: An efficient and
-    // Robust Access Method
-    // for Points and Rectangles, Section 4.3]
 
     protected int dimension;
     protected Region infiniteRegion;
     protected BaseStatistics stats;
 
-    // Flag to indicate document-aware features
-    // are enabled for this R-Tree.
+    /**
+     * Indicates whether document-aware features are enabled for this R-Tree.
+     * When enabled, the R-Tree maintains additional mappings between documents
+     * and spatial objects, supporting document-based queries and optimizations.
+     *
+     * <p>Document-aware features include:
+     * <ul>
+     *   <li>Document-node mappings for efficient document-based lookups
+     *   <li>Document-specific splitting criteria during node overflow
+     *   <li>Document-aware insertion and deletion operations
+     * </ul>
+     */
     protected boolean documentAwareEnabled = false;
 
     protected final Map<String, Object> defaultValues = new HashMap<>();
@@ -218,6 +251,15 @@ public abstract class BaseRTree implements ISpatialIndex {
     //================================ Constructor Method ================================
     //====================================================================================
 
+    /**
+     * Constructs a new BaseRTree instance with the specified storage manager and dataset parameters.
+     *
+     * <p>This constructor initializes the R-tree with the provided storage manager and dataset parameters,
+     * setting up the necessary infrastructure for spatial indexing operations.
+     *
+     * @param storageManager The storage manager responsible for persisting R-tree nodes
+     * @param datasetParameters Parameters defining the dataset characteristics, such as dimension and tree variant
+     */
     public BaseRTree(IStorageManager storageManager, DatasetParameters datasetParameters) {
         this.storageManager = storageManager;
         this.datasetParameters = datasetParameters;
@@ -485,9 +527,9 @@ public abstract class BaseRTree implements ISpatialIndex {
             // If not a leaf node, add children to stack for verification
             if (node.level > 0) {
                 for (int child = 0; child < node.children; child++) {
-                    BaseNode childNode = readNode(node.identifiers[child]);
+                    BaseNode childNode = readNode(node.dataIdentifiers[child]);
                     nodesInLevel.merge(childNode.level, 1, Integer::sum);
-                    entryStack.push(new ValidateEntry(node.mbr[child], childNode));
+                    entryStack.push(new ValidateEntry(node.dataMBRs[child], childNode));
                 }
             }
         }
@@ -534,7 +576,7 @@ public abstract class BaseRTree implements ISpatialIndex {
       *            must have valid child MBRs
       * @return A new Region object representing the calculated MBR
       * @see Region
-      * @see BaseNode#mbr
+      * @see BaseNode#dataMBRs
       */
     private Region calculateNodeMBR(BaseNode node) {
         Region calculatedMBR = infiniteRegion.clone();
@@ -544,8 +586,8 @@ public abstract class BaseRTree implements ISpatialIndex {
             calculatedMBR.high[dim] = Double.NEGATIVE_INFINITY;
 
             for (int child = 0; child < node.children; child++) {
-                calculatedMBR.low[dim] = Math.min(calculatedMBR.low[dim], node.mbr[child].low[dim]);
-                calculatedMBR.high[dim] = Math.max(calculatedMBR.high[dim], node.mbr[child].high[dim]);
+                calculatedMBR.low[dim] = Math.min(calculatedMBR.low[dim], node.dataMBRs[child].low[dim]);
+                calculatedMBR.high[dim] = Math.max(calculatedMBR.high[dim], node.dataMBRs[child].high[dim]);
             }
         }
 
@@ -855,10 +897,10 @@ public abstract class BaseRTree implements ISpatialIndex {
                     // Create appropriate entry based on node level
                     if (node.level == 0) {
                         // Leaf node - create data entry
-                        childEntry = new Data(node.nodeData.data[i], node.mbr[i], node.identifiers[i]);
+                        childEntry = new Data(node.nodeData.data[i], node.dataMBRs[i], node.dataIdentifiers[i]);
                     } else {
                         // Internal node - read child node
-                        childEntry = readNode(node.identifiers[i]);
+                        childEntry = readNode(node.dataIdentifiers[i]);
                     }
 
                     // Calculate distance and add to queue
@@ -947,13 +989,13 @@ public abstract class BaseRTree implements ISpatialIndex {
                 for (int child = 0; child < currentNode.children; child++) {
                     // Check if entry matches query criteria
                     boolean matches = (type == SpatialIndex.ContainmentQuery)
-                        ? query.contains(currentNode.mbr[child])
-                        : query.intersects(currentNode.mbr[child]);
+                        ? query.contains(currentNode.dataMBRs[child])
+                        : query.intersects(currentNode.dataMBRs[child]);
 
                     if (matches) {
                         Data data = new Data(currentNode.nodeData.data[child],
-                                             currentNode.mbr[child],
-                                             currentNode.identifiers[child]);
+                                             currentNode.dataMBRs[child],
+                                             currentNode.dataIdentifiers[child]);
                         visitor.visitData(data);
                         stats.queryResults++;
                     }
@@ -965,8 +1007,8 @@ public abstract class BaseRTree implements ISpatialIndex {
 
                 // Add children whose MBRs intersect with query
                 for (int child = 0; child < currentNode.children; child++) {
-                    if (query.intersects(currentNode.mbr[child])) {
-                        nodeQueue.push(readNode(currentNode.identifiers[child]));
+                    if (query.intersects(currentNode.dataMBRs[child])) {
+                        nodeQueue.push(readNode(currentNode.dataIdentifiers[child]));
                     }
                 }
             }
@@ -1052,14 +1094,14 @@ public abstract class BaseRTree implements ISpatialIndex {
 
         for (int childIndex1 = 0; childIndex1 < node1.getChildrenCount(); ++childIndex1) {
             // Early filtering using the query region
-            if (!queryRegion.intersects(node1.mbr[childIndex1])) {
+            if (!queryRegion.intersects(node1.dataMBRs[childIndex1])) {
                 continue;
             }
 
             for (int childIndex2 = 0; childIndex2 < node2.getChildrenCount(); ++childIndex2) {
                 // Skip if second child doesn't intersect with query region or first child
-                if (!queryRegion.intersects(node2.mbr[childIndex2]) ||
-                    !node1.mbr[childIndex1].intersects(node2.mbr[childIndex2])) {
+                if (!queryRegion.intersects(node2.dataMBRs[childIndex2]) ||
+                    !node1.dataMBRs[childIndex1].intersects(node2.dataMBRs[childIndex2])) {
                     continue;
                 }
 
@@ -1073,8 +1115,8 @@ public abstract class BaseRTree implements ISpatialIndex {
                     // Process pairs only once (avoid duplicates and self-pairs)
                     if (dataId1 < dataId2) {
                         ArrayList<IData> pair = new ArrayList<>(2);
-                        pair.add(new Data(node1.nodeData, node1.mbr[childIndex1], dataId1));
-                        pair.add(new Data(node2.nodeData, node2.mbr[childIndex2], dataId2));
+                        pair.add(new Data(node1.nodeData, node1.dataMBRs[childIndex1], dataId1));
+                        pair.add(new Data(node2.nodeData, node2.dataMBRs[childIndex2], dataId2));
                         visitor.visitData(pair);
                         stats.queryResults++; // Update query statistics
                     }
@@ -1083,8 +1125,8 @@ public abstract class BaseRTree implements ISpatialIndex {
                     assert node1.getLevel() == node2.getLevel() : "Nodes in self-join should be at the same level.";
 
                     // Calculate intersection of query region with the two node MBRs
-                    Region mbr1 = node1.mbr[childIndex1];
-                    Region mbr2 = node2.mbr[childIndex2];
+                    Region mbr1 = node1.dataMBRs[childIndex1];
+                    Region mbr2 = node2.dataMBRs[childIndex2];
                     Region intersection = mbr1.getIntersectingRegion(mbr2);
                     Region refinedQueryRegion = queryRegion.getIntersectingRegion(intersection);
 
@@ -1208,6 +1250,7 @@ public abstract class BaseRTree implements ISpatialIndex {
         }
     }
 
+
     /**
      * Represents an entry in the nearest neighbor search priority queue.
      * Contains a reference to the spatial entry and its associated cost (distance).
@@ -1224,6 +1267,7 @@ public abstract class BaseRTree implements ISpatialIndex {
             this.node = node;
         }
     }
+
 
     /**
      * Represents a data entry in the R-tree, encapsulating its identifier,
@@ -1260,10 +1304,24 @@ public abstract class BaseRTree implements ISpatialIndex {
 
         @Override
         public String toString() {
-            return String.format("Data [id=%d, shape=%s, data=%s]",
-                id,
-                shape,
-                (data != null && data.data != null) ? Arrays.toString(data.data) : "null");
+            StringBuilder sb = new StringBuilder();
+            sb.append("Data [id=").append(id);
+            sb.append(", shape=").append(shape == null ? "null" : shape.toString());
+
+            if (data == null) {
+                sb.append(", data=null]");
+            } else if (data.data == null) {
+                sb.append(", data=empty]");
+            } else {
+                // Limit array output length for large arrays
+                String dataStr = Arrays.toString(data.data);
+                if (dataStr.length() > 100) {
+                    dataStr = dataStr.substring(0, 97) + "...]";
+                }
+                sb.append(", data=").append(dataStr).append("]");
+            }
+
+            return sb.toString();
         }
     }
 }

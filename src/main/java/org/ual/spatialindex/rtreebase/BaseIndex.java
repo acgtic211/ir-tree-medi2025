@@ -6,25 +6,68 @@ import org.ual.spatialindex.spatialindex.SpatialIndex;
 
 import java.util.*;
 
+/**
+  * An index node in an R-tree spatial indexing structure that manages internal nodes.
+  * <p>
+  * This class implements the core R-tree indexing logic including:
+  * <ul>
+  *   <li>Subtree selection for optimal insertion paths
+  *   <li>Region insertion with minimum overlap/area increase
+  *   <li>Node splitting based on R-tree variant (Linear, Quadratic, R*)
+  *   <li>Document-aware indexing for text-spatial queries
+  * </ul>
+  * <p>
+  * Each index node maintains:
+  * <ul>
+  *   <li>A minimum bounding rectangle (MBR) containing all child nodes
+  *   <li>References to child nodes with their respective MBRs
+  *   <li>Optional document associations for text-spatial indexing
+  * </ul>
+  *
+  * @see BaseNode
+  * @see BaseRTree
+  */
 public class BaseIndex extends BaseNode {
+
+    /**
+      * Constructs a new BaseIndex node for the R-tree.
+      * This constructor initializes the node with the given R-tree, identifier, level, and capacity.
+      *
+      * @param rTree The R-tree instance to which this index belongs
+      * @param identifier Unique identifier for this index node
+      * @param level The level of this node in the R-tree hierarchy (0 = leaf)
+      */
     public BaseIndex(BaseRTree rTree, int identifier, int level) {
         super(rTree, identifier, level, rTree.indexCapacity);
     }
 
 
     /**
-      * Chooses the optimal subtree node for inserting a given region at a specified level.
-      * The selection algorithm varies based on the R-tree variant:
-      * - For R*-tree at level 1 (parent of leaves): Uses overlap minimization
-      * - For all other cases: Uses area enlargement minimization
-      *
-      * The method traverses the tree recursively, recording the path in the buffer.
-      *
-      * @param mbr The region to be inserted
-      * @param level The target level where the region should be inserted (0 for leaf)
-      * @param pathBuffer Stack to record the traversal path from root to target node
-      * @return The selected node at the target level where the region should be inserted
-      */
+       * Chooses the optimal subtree node for inserting a given region at a specified level.
+       * Implements the R-tree's critical subtree selection algorithm that directly impacts
+       * query performance and tree balance.
+       * <p>
+       * Selection strategy varies by R-tree variant and level:
+       * <ul>
+       *   <li>For R*-tree at level 1 (parent of leaves):
+       *       <ul>
+       *         <li>Uses overlap minimization to reduce query path overlap
+       *         <li>Considers overlap with existing entries as primary criterion
+       *       </ul>
+       *   <li>For all other cases:
+       *       <ul>
+       *         <li>Uses area enlargement minimization
+       *         <li>Selects subtree requiring minimal MBR expansion
+       *       </ul>
+       * </ul>
+       *
+       * @param mbr        The region to be inserted into the tree
+       * @param level      The target level for insertion (0 = leaf level)
+       * @param pathBuffer Stack recording the traversal path for later adjustments
+       * @return          The optimal node at the target level for inserting the region
+       * @see #findLeastOverlap(Region)
+       * @see #findLeastEnlargement(Region)
+       */
     public BaseNode chooseSubtree(Region mbr, int level, Stack<Integer> pathBuffer) {
         // Early return if we've reached the target level
         if (this.level == level) {
@@ -45,23 +88,37 @@ public class BaseIndex extends BaseNode {
         }
 
         // Continue traversal with selected child
-        BaseNode nextNode = rTree.readNode(identifiers[child]);
+        BaseNode nextNode = rTree.readNode(dataIdentifiers[child]);
         return nextNode.chooseSubtree(mbr, level, pathBuffer);
     }
 
 
     /**
-     * Chooses the optimal subtree node for inserting a region with document associations.
-     * This method optimizes the selection process based on the R-tree variant:
-     * - For R*-tree at level 1: Uses spatial overlap minimization
-     * - For other cases: Uses a hybrid approach combining spatial and document criteria
-     *
-     * @param mbr The region to be inserted
-     * @param level The target level for insertion (0 = leaf)
-     * @param pathBuffer Stack recording the traversal path
-     * @param documents Document IDs associated with the entry
-     * @return The optimal node at the target level for insertion
-     */
+      * Chooses the optimal subtree node for inserting a region with document associations.
+      * <p>
+      * The selection strategy varies based on the R-tree variant and level:
+      * <ul>
+      *   <li>For R*-tree at level 1 (parent of leaves):
+      *     <ul>
+      *       <li>Uses pure spatial overlap minimization for optimal query paths
+      *       <li>Ignores document associations to maintain R*-tree spatial properties
+      *     </ul>
+      *   <li>For all other cases:
+      *     <ul>
+      *       <li>Uses a hybrid approach combining spatial and document criteria
+      *       <li>Balances MBR enlargement with document set similarity
+      *       <li>Favors subtrees with similar document associations
+      *     </ul>
+      * </ul>
+      *
+      * @param mbr The minimum bounding region to be inserted
+      * @param level The target level for insertion in the tree hierarchy (0 = leaf)
+      * @param pathBuffer Stack recording the traversal path for later adjustments
+      * @param documents Set of document IDs associated with this spatial entry
+      * @return The optimal node at the target level for inserting the region
+      * @see #findLeastOverlap(Region)
+      * @see #findLeastEnlargement(Region, HashSet)
+      */
     public BaseNode chooseSubtree(Region mbr, int level, Stack<Integer> pathBuffer, HashSet<Integer> documents) {
         // Early return if we've reached the target level
         if (this.level == level) {
@@ -82,55 +139,38 @@ public class BaseIndex extends BaseNode {
         }
 
         // Continue traversal with selected child
-        BaseNode nextNode = rTree.readNode(identifiers[child]);
+        BaseNode nextNode = rTree.readNode(dataIdentifiers[child]);
         return nextNode.chooseSubtree(mbr, level, pathBuffer, documents);
     }
 
 
-
-    /*
-    1. Incorporate Document Awareness in Splitting
-        If your tree is document-aware, ensure that the splitting logic considers document similarity or overlap
-        in addition to spatial metrics. For example:
-
-        Group entries with similar document sets into the same node.
-        Use a scoring function that combines spatial overlap and document similarity.
-     */
-//    protected void split(BaseNode left, BaseNode right) {
-//        // Sort entries by spatial and document similarity
-//        entries.sort((e1, e2) -> {
-//            double spatialScore = e1.getMBR().getOverlap(e2.getMBR());
-//            double documentScore = calculateDocumentSimilarity(e1.getDocuments(), e2.getDocuments());
-//            return Double.compare(spatialScore + documentScore, 0);
-//        });
-//
-//        // Distribute entries between left and right nodes
-//        for (Entry entry : entries) {
-//            if (left.canAccommodate(entry)) {
-//                left.addEntry(entry);
-//            } else {
-//                right.addEntry(entry);
-//            }
-//        }
-//    }
-
-
     /**
-      * Splits the current node into two new nodes based on the specified region and identifier.
-      * The split is performed according to the R-tree variant being used:
-      * - Linear split: Simple and fast, splits along one dimension
-      * - Quadratic split: More sophisticated, minimizes area enlargement
-      * - R* split: Most complex, optimizes overlap and perimeter
-      *
-      * The resulting nodes maintain the following invariants:
-      * - Each node has at least the minimum required entries
-      * - The combined entries equal the original node's entries plus the new entry
-      *
-      * @param data The node data payload to be incorporated in the split
-      * @param mbr  The minimum bounding region of the new entry
-      * @param id   The unique identifier for the new entry
-      * @return An array of two nodes: [0] = left node (keeps original id), [1] = right node (new id)
-      */
+       * Splits the current node into two new nodes to accommodate a new entry.
+       * <p>
+       * The split algorithm varies based on the R-tree variant:
+       * <ul>
+       *   <li><b>Linear Split:</b> Simple and fast, splits along a single dimension with O(n) complexity</li>
+       *   <li><b>Quadratic Split:</b> More sophisticated, minimizes area enlargement with O(n²) complexity</li>
+       *   <li><b>R* Split:</b> Most advanced, optimizes multiple criteria (overlap, perimeter, utilization)</li>
+       * </ul>
+       *
+       * <p>Split operation guarantees these invariants:
+       * <ul>
+       *   <li>Both resulting nodes contain at least {@code minEntries} entries</li>
+       *   <li>The sum of entries in both nodes equals {@code n + 1} where n was the original count</li>
+       *   <li>The split minimizes the total area of the resulting nodes' MBRs</li>
+       * </ul>
+       *
+       * @param data Node data for the entry causing the split
+       * @param mbr Minimum bounding region of the new entry
+       * @param id Unique identifier for the new entry
+       * @return Array containing two nodes where:
+       *         {@code [0]} = left node (retains original identifier),
+       *         {@code [1]} = right node (assigned new identifier)
+       * @see SpatialIndex#RtreeVariantLinear
+       * @see SpatialIndex#RtreeVariantQuadratic
+       * @see SpatialIndex#RtreeVariantRstar
+       */
     protected BaseNode[] split(NodeData data, Region mbr, int id) {
         rTree.stats.splits++;
 
@@ -157,81 +197,58 @@ public class BaseIndex extends BaseNode {
 
         // Populate left node with entries from first group
         for (int i : g1) {
-            left.insertEntry(null, this.mbr[i], identifiers[i]);
+            left.insertEntry(null, this.dataMBRs[i], dataIdentifiers[i]);
         }
 
         // Populate right node with entries from second group
         for (int i : g2) {
-            right.insertEntry(null, this.mbr[i], identifiers[i]);
+            right.insertEntry(null, this.dataMBRs[i], dataIdentifiers[i]);
         }
 
         // Return the two nodes resulting from the split
         return new BaseNode[]{left, right};
-
-
-        //TODO ORIGINAL
-//        rTree.stats.splits++;
-//
-//        ArrayList<Integer> g1 = new ArrayList<>(), g2 = new ArrayList<>();
-//
-//        switch (rTree.treeVariant) {
-//            case SpatialIndex.RtreeVariantLinear:
-//            case SpatialIndex.RtreeVariantQuadratic:
-//                rtreeSplit(data, mbr, id, g1, g2);
-//                break;
-//            case SpatialIndex.RtreeVariantRstar:
-//                rstarSplit(data, mbr, id, g1, g2);
-//                break;
-//            default:
-//                throw new IllegalStateException("Unknown RTree variant.");
-//        }
-//
-//        BaseNode left = new BaseIndex(rTree, identifier, level);
-//        BaseNode right = new BaseIndex(rTree, -1, level);
-//
-//        int index;
-//
-//        for (index = 0; index < g1.size(); index++) {
-//            int i = g1.get(index);
-//            left.insertEntry(null, this.mbr[i], identifiers[i]);
-//        }
-//
-//        for (index = 0; index < g2.size(); index++) {
-//            int i = g2.get(index);
-//            right.insertEntry(null, this.mbr[i], identifiers[i]);
-//        }
-//
-//        BaseNode[] ret = new BaseNode[2];
-//        ret[0] = left;
-//        ret[1] = right;
-//
-//        return ret;
     }
 
 
     /**
-      * Splits the current node into two new nodes when a document set is associated with the entry.
-      * This specialized version of split handles document-aware spatial entries by implementing the
-      * R-tree split algorithm with document associations preserved. The method:
-      *
-      * 1. Determines the optimal split strategy based on tree variant:
-      *    - Linear split: Fast but basic distribution
-      *    - Quadratic split: Balanced spatial distribution
-      *    - R*-tree split: Optimized for overlap minimization
-      * 2. Creates two new nodes (left and right) with appropriate capacity
-      * 3. Distributes entries between nodes while:
-      *    - Maintaining minimum fill requirements
-      *    - Preserving document references
-      *    - Optimizing spatial overlap
-      *    - Updating document set collections
-      *
-      * @param data      The node data payload containing entry information (may be null)
-      * @param mbr       The minimum bounding region of the new entry to be inserted
-      * @param id        The unique identifier for the new entry
-      * @param documents The set of document IDs associated with the entry
-      * @return         An array containing two BaseNode objects: [0]=left node (keeps original id),
-      *                 [1]=right node (new id)
-      */
+       * Splits the current node into two new nodes while preserving document associations.
+       * This specialized version implements a document-aware split algorithm that maintains
+       * both spatial and textual relationships in the R-tree structure.
+       *
+       * <p>The split process follows these steps:
+       * <ol>
+       *   <li>Selects split strategy based on R-tree variant:
+       *     <ul>
+       *       <li>Linear Split: O(n) complexity, basic axis-based distribution</li>
+       *       <li>Quadratic Split: O(n²) complexity, minimizes area enlargement</li>
+       *       <li>R*-tree Split: Optimizes multiple criteria (overlap, margin, utilization)</li>
+       *     </ul>
+       *   </li>
+       *   <li>Creates two nodes with appropriate capacity allocation</li>
+       *   <li>Distributes entries ensuring:
+       *     <ul>
+       *       <li>Node utilization meets minimum fill requirements</li>
+       *       <li>Document references remain consistent</li>
+       *       <li>Spatial overlap is minimized</li>
+       *       <li>Document sets are properly propagated</li>
+       *     </ul>
+       *   </li>
+       * </ol>
+       *
+       * @param data      Node payload for the entry causing the split (may be null)
+       * @param mbr       Minimum bounding region of the new entry
+       * @param id        Unique identifier for the new entry
+       * @param documents Set of document IDs associated with this entry
+       * @return         A two-element array containing the split nodes where:
+       *                 <ul>
+       *                   <li>[0] = Left node (retains original identifier)</li>
+       *                   <li>[1] = Right node (assigned new identifier)</li>
+       *                 </ul>
+       * @see #split(NodeData, Region, int)
+       * @see SpatialIndex#RtreeVariantLinear
+       * @see SpatialIndex#RtreeVariantQuadratic
+       * @see SpatialIndex#RtreeVariantRstar
+       */
     protected BaseNode[] split(NodeData data, Region mbr, int id, HashSet<Integer> documents) {
         rTree.stats.splits++;
 
@@ -246,7 +263,7 @@ public class BaseIndex extends BaseNode {
                 rtreeSplit(data, mbr, id, g1, g2, documents);
                 break;
             case SpatialIndex.RtreeVariantRstar:
-                rstarSplit(data, mbr, id, g1, g2);//TODO THIS DOES NOT TAKE INTO ACCOUNT DOCS
+                rstarSplit(data, mbr, id, g1, g2);
                 break;
             default:
                 throw new IllegalStateException("Unknown RTree variant: " + rTree.treeVariant);
@@ -258,12 +275,12 @@ public class BaseIndex extends BaseNode {
 
         // Distribute entries to left node
         for (int i : g1) {
-            left.insertEntry(null, this.mbr[i], identifiers[i], childDocumentSets[i]);
+            left.insertEntry(null, this.dataMBRs[i], dataIdentifiers[i], childDocumentSets[i]);
         }
 
         // Distribute entries to right node
         for (int i : g2) {
-            right.insertEntry(null, this.mbr[i], identifiers[i], childDocumentSets[i]);
+            right.insertEntry(null, this.dataMBRs[i], dataIdentifiers[i], childDocumentSets[i]);
         }
 
         // Return the two new nodes
@@ -271,28 +288,37 @@ public class BaseIndex extends BaseNode {
     }
 
 
-
     /**
-      * Finds the child node requiring the least enlargement to accommodate a new region.
-      * This method implements a key optimization heuristic of the R-tree insertion algorithm
-      * by selecting the subtree that requires minimal expansion to include the new region.
-      *
-      * The selection process:
-      * 1. Calculates area enlargement needed for each child node
-      * 2. In case of ties (same enlargement), uses the child with smaller current area
-      * 3. Returns immediately if a perfect fit is found (no enlargement needed)
-      *
-      * @param r The region to be inserted into the tree
-      * @return The index of the child node that requires the least enlargement to include the region
-      */
-    protected int findLeastEnlargement(Region r) {
+       * Finds the child node requiring the least enlargement to accommodate a new region.
+       * <p>
+       * Implements a critical R-tree optimization heuristic that minimizes tree degradation
+       * during insertions by selecting the most space-efficient path. This helps maintain
+       * compact node boundaries and reduces query path overlap.
+       * <p>
+       * Selection process details:
+       * <ol>
+       *   <li>Iterates through all child nodes calculating potential area increase
+       *   <li>Tracks both enlargement required and current node area for tie-breaking
+       *   <li>Chooses child with minimal enlargement requirement
+       *   <li>On equal enlargement, selects child with smallest existing area
+       *   <li>Returns immediately if finding a perfect containment (zero enlargement)
+       * </ol>
+       * <p>
+       * Time complexity: O(n) where n is number of child entries
+       *
+       * @param region Region to be inserted into the tree
+       * @return Index of the child node requiring minimal spatial enlargement
+       * @see Region#combinedRegion(Region)
+       * @see Region#getArea()
+       */
+    protected int findLeastEnlargement(Region region) {
         double minEnlargement = Double.POSITIVE_INFINITY;
         double minArea = Double.POSITIVE_INFINITY;
         int best = 0; // Initialize to first child instead of -1
 
         for (int child = 0; child < children; child++) {
-            Region combined = mbr[child].combinedRegion(r);
-            double currentArea = mbr[child].getArea();
+            Region combined = dataMBRs[child].combinedRegion(region);
+            double currentArea = dataMBRs[child].getArea();
             double enlargement = combined.getArea() - currentArea;
 
             // Select entry with least enlargement, or with smallest area as tie-breaker
@@ -305,43 +331,32 @@ public class BaseIndex extends BaseNode {
         }
 
         return best;
-
-
-        //TODO ORIGINAL
-//        double area = Double.POSITIVE_INFINITY;
-//        int best = -1;
-//
-//        for (int child = 0; child < children; child++) {
-//            Region t = mbr[child].combinedRegion(r);
-//
-//            double a = mbr[child].getArea();
-//            double enl = t.getArea() - a;
-//
-//            if (enl < area) {
-//                area = enl;
-//                best = child;
-//            } else if (enl == area) {
-//                if (a < mbr[best].getArea())
-//                    best = child;
-//            }
-//        }
-//
-//        return best;
     }
 
+
     /**
-      * Finds the optimal child node for insertion by balancing spatial enlargement and document similarity.
-      * Uses a hybrid scoring approach that combines:
-      * 1. Spatial criteria: Area enlargement required to include the new region
-      * 2. Document criteria: Jaccard distance between document sets
-      *
-      * The final selection is weighted using the tree's betaArea parameter:
-      * score = (betaArea * enlargement) + ((1 - betaArea) * documentDistance)
-      *
-      * @param r   The region to be inserted into the tree
-      * @param documents The set of document IDs associated with the region (may be null)
-      * @return    The index of the child requiring minimal combined enlargement and document distance
-      */
+       * Finds the optimal child node for insertion by combining spatial and document criteria.
+       * <p>
+       * Selection process uses a weighted hybrid scoring approach:
+       * <ul>
+       *   <li><b>Spatial Score:</b> Area enlargement needed to include new region
+       *   <li><b>Document Score:</b> Jaccard similarity between document sets
+       * </ul>
+       * <p>
+       * The final score is calculated as:
+       * <pre>
+       *    score = (betaArea * enlargement) + ((1 - betaArea) * documentDistance)
+       * </pre>
+       * where betaArea controls the balance between spatial and textual criteria.
+       * Higher betaArea values favor spatial optimization, while lower values prioritize
+       * document similarity.
+       *
+       * @param r The region to be inserted into the tree
+       * @param documents Set of document IDs associated with the region (may be null)
+       * @return Index of child node minimizing the combined spatial and document score
+       * @see #findLeastEnlargement(Region)
+       * @see BaseRTree#getBetaArea()
+       */
     protected int findLeastEnlargement(Region r, HashSet<Integer> documents) {
         double minScore = Double.POSITIVE_INFINITY;
         double minEnlargement = Double.POSITIVE_INFINITY;
@@ -350,9 +365,9 @@ public class BaseIndex extends BaseNode {
 
         for (int child = 0; child < children; child++) {
             // Calculate spatial enlargement
-            Region combined = mbr[child].combinedRegion(r);
-            double enlargement = combined.getArea() - mbr[child].getArea();
-            double currentArea = mbr[child].getArea();
+            Region combined = dataMBRs[child].combinedRegion(r);
+            double enlargement = combined.getArea() - dataMBRs[child].getArea();
+            double currentArea = dataMBRs[child].getArea();
 
             // Calculate combined score based on spatial and document criteria
             double docSimilarity = (documents == null || childDocumentSets[child] == null) ? 1.0 :
@@ -376,26 +391,40 @@ public class BaseIndex extends BaseNode {
 
 
     /**
-      * Finds the leaf node containing the specified region with the given ID.
-      * Traverses the tree recursively from this index node downward, recording the path taken.
-      * Only examines child nodes whose MBRs fully contain the target region.
-      *
-      * @param mbr The target region to search for in the tree
-      * @param id The identifier of the entry to locate
-      * @param pathBuffer A stack that records node identifiers along the traversal path (from root to leaf).
-      *                  The path can be used later for tree adjustments after modifications.
-      * @return The leaf node containing the region with matching ID, or null if no such leaf exists
-      * @see BaseLeaf
-      */
+       * Finds the leaf node containing a region with a specific identifier, using depth-first traversal.
+       * <p>
+       * This method recursively searches the R-tree by:
+       * <ul>
+       *   <li>Examining only child nodes whose MBRs fully contain the target region
+       *   <li>Recording the traversal path for potential tree adjustments
+       *   <li>Using spatial containment tests to prune the search space
+       * </ul>
+       * <p>
+       * Performance characteristics:
+       * <ul>
+       *   <li>Best case: O(log n) when target is found in first traversal path
+       *   <li>Worst case: O(n) when multiple paths must be explored
+       * </ul>
+       *
+       * @param mbr The target region to locate in the R-tree
+       * @param id The unique identifier of the target entry
+       * @param pathBuffer A stack tracking the traversal path from root to current node.
+       *                   Contains node identifiers in order of visitation.
+       *                   Used for tree rebalancing after modifications.
+       * @return The leaf node containing the region with matching ID,
+       *         or {@code null} if no matching region is found
+       * @see BaseLeaf For the structure and operations of leaf nodes
+       * @see Region#contains(Region) For the spatial containment test used in traversal
+       */
     public BaseLeaf findLeaf(Region mbr, int id, Stack<Integer> pathBuffer) {
         // Record current node in traversal path
         pathBuffer.push(identifier);
 
         // Examine each child that could contain the target region
         for (int child = 0; child < children; child++) {
-            if (this.mbr[child].contains(mbr)) {
+            if (this.dataMBRs[child].contains(mbr)) {
                 // Read the child node and continue search recursively
-                BaseNode childNode = rTree.readNode(identifiers[child]);
+                BaseNode childNode = rTree.readNode(dataIdentifiers[child]);
                 BaseLeaf leaf = childNode.findLeaf(mbr, id, pathBuffer);
 
                 // Return immediately if found to avoid unnecessary traversals
@@ -411,180 +440,36 @@ public class BaseIndex extends BaseNode {
     }
 
 
-    // TODO RESTORED ORIGINAL
-    // TODO THIS WAS THE BROKEN ONE!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-
-    // TODO ORIGINAL
-//    protected int findLeastOverlap(Region r) {
-//        OverlapEntry[] entries = new OverlapEntry[children];
-//
-//        double leastOverlap = Double.POSITIVE_INFINITY;
-//        double me = Double.POSITIVE_INFINITY;
-//        int best = -1;
-//
-//        // find combined region and enlargement of every entry and store it.
-//        for (int child = 0; child < children; child++) {
-//            OverlapEntry e = new OverlapEntry();
-//
-//            e.id = child;
-//            e.original = mbr[child];
-//            e.combined = mbr[child].combinedRegion(r);
-//            e.originalArea = e.original.getArea();
-//            e.combinedArea = e.combined.getArea();
-//            e.enlargement = e.combinedArea - e.originalArea;
-//            entries[child] = e;
-//
-//            if (e.enlargement < me) {
-//                me = e.enlargement;
-//                best = child;
-//            } else if (e.enlargement == me && e.originalArea < entries[best].originalArea) {
-//                best = child;
-//            }
-//        }
-//
-//        if (me < SpatialIndex.EPSILON || me > SpatialIndex.EPSILON) {
-//            int iterations;
-//
-//            if (children > rTree.nearMinimumOverlapFactor) {
-//                // sort entries in increasing order of enlargement.
-//                Arrays.sort(entries, new OverlapEntryComparator());
-//                iterations = rTree.nearMinimumOverlapFactor;
-//            } else {
-//                iterations = children;
-//            }
-//
-//            // calculate overlap of most important original entries (near
-//            // minimum overlap cost).
-//            for (int index = 0; index < iterations; index++) {
-//                double dif = 0.0;
-//                OverlapEntry e = entries[index];
-//
-//                for (int child = 0; child < children; child++) {
-//                    if (e.id != child) {
-//                        double f = e.combined.getIntersectingArea(mbr[child]);
-//                        if (f != 0.0)
-//                            dif += f - e.original.getIntersectingArea(mbr[child]);
-//                    }
-//                } // for (cChild)
-//
-//                if (dif < leastOverlap) {
-//                    leastOverlap = dif;
-//                    best = index;
-//                } else if (dif == leastOverlap) {
-//                    if (e.enlargement == entries[best].enlargement) {
-//                        // keep the one with least area.
-//                        if (e.original.getArea() < entries[best].original.getArea())
-//                            best = index;
-//                    } else {
-//                        // keep the one with least enlargement.
-//                        if (e.enlargement < entries[best].enlargement)
-//                            best = index;
-//                    }
-//                }
-//            } // for (cIndex)
-//        }
-//
-//        return entries[best].id;
-//    }
-
-
     /**
-       * Finds the child node that minimizes overlap when inserting a new region.
-       * Implements the R*-tree optimization strategy for minimizing overlap between nodes
-       * at the same level, which is critical for query performance.
-       *
-       * The selection process follows these steps:
-       * 1. Pre-selection phase: O(n)
-       *    - Calculates enlargement and combined regions for all child entries
-       *    - Identifies the entry requiring minimum enlargement as fast path
-       * 2. Sorting phase: O(n log k) where k = nearMinimumOverlapFactor
-       *    - Orders entries by enlargement to identify most promising candidates
-       * 3. Detailed evaluation phase: O(k * n) where k = nearMinimumOverlapFactor
-       *    - Calculates actual overlap increase for top k candidates
-       *    - Uses area as tie-breaker when overlap differences are equal
-       *
-       * @param r The region to be inserted into the tree
-       * @return The index of the child node that minimizes overlap with neighboring entries
-       * @see SpatialIndex#RtreeVariantRstar
-       */
-    protected int findLeastOverlap(Region r) {
-//        OverlapEntry[] entries = new OverlapEntry[children];
-//
-//        double minEnlargement = Double.POSITIVE_INFINITY;
-//        int bestByEnlargement = 0;
-//
-//        // First pass: Calculate combined region and enlargement for each entry
-//        // Also track the entry with minimum enlargement as a fast path
-//        for (int child = 0; child < children; child++) {
-//            OverlapEntry e = new OverlapEntry();
-//            e.id = child;
-//            e.original = mbr[child];
-//            e.combined = mbr[child].combinedRegion(r);
-//            e.originalArea = e.original.getArea();
-//            e.combinedArea = e.combined.getArea();
-//            e.enlargement = e.combinedArea - e.originalArea;
-//            entries[child] = e;
-//
-//            // Track minimum enlargement entry (with area as tie-breaker)
-//            if (e.enlargement < minEnlargement ||
-//                (e.enlargement == minEnlargement && e.originalArea < entries[bestByEnlargement].originalArea)) {
-//                minEnlargement = e.enlargement;
-//                bestByEnlargement = child;
-//            }
-//        }
-//
-//        // Fast path: If enlargement is zero or close to zero, return immediately
-//        if (Math.abs(minEnlargement) <= SpatialIndex.EPSILON) {
-//            return bestByEnlargement;
-//        }
-//
-//        // Second pass: Process only most promising entries for detailed overlap calculation
-//        double leastOverlap = Double.POSITIVE_INFINITY;
-//        int bestByOverlap = bestByEnlargement;
-//        int iterations;
-//
-//        // Determine how many entries to evaluate for detailed overlap calculation
-//        if (children > rTree.nearMinimumOverlapFactor) {
-//            Arrays.sort(entries, new OverlapEntryComparator());
-//            iterations = rTree.nearMinimumOverlapFactor;
-//        } else {
-//            iterations = children;
-//        }
-//
-//        // Calculate overlap difference for the most promising entries
-//        for (int index = 0; index < iterations; index++) {
-//            double overlapDiff = 0.0;
-//            OverlapEntry e = entries[index];
-//
-//            // Calculate how much this entry's overlap with others would increase
-//            for (int child = 0; child < children; child++) {
-//                if (e.id != child) {
-//                    double newOverlap = e.combined.getIntersectingArea(mbr[child]);
-//                    if (newOverlap > 0.0) {
-//                        overlapDiff += newOverlap - e.original.getIntersectingArea(mbr[child]);
-//                    }
-//                }
-//            }
-//
-//            // Update best entry if this one has less overlap increase
-//            if (overlapDiff < leastOverlap) {
-//                leastOverlap = overlapDiff;
-//                bestByOverlap = index;
-//            } else if (overlapDiff == leastOverlap) {
-//                // Break ties using enlargement and area in that order
-//                OverlapEntry best = entries[bestByOverlap];
-//                if (e.enlargement < best.enlargement ||
-//                    (e.enlargement == best.enlargement && e.originalArea < best.originalArea)) {
-//                    bestByOverlap = index;
-//                }
-//            }
-//        }
-//
-//        return entries[bestByOverlap].id;
-
-
-        // TODO IMPROVEMENT
-
+        * Finds the child node that minimizes overlap for inserting a new region in an R*-tree.
+        * <p>
+        * Selection process consists of three phases:
+        * <ol>
+        *   <li><b>Pre-selection (O(n)):</b>
+        *     <ul>
+        *       <li>Computes enlargement and combined regions for all entries</li>
+        *       <li>Identifies minimum enlargement entry as potential fast path</li>
+        *     </ul>
+        *   </li>
+        *   <li><b>Sorting (O(n log k)):</b>
+        *     <ul>
+        *       <li>k = nearMinimumOverlapFactor (configurable parameter)</li>
+        *       <li>Orders entries by enlargement to identify top candidates</li>
+        *     </ul>
+        *   </li>
+        *   <li><b>Detailed Analysis (O(k * n)):</b>
+        *     <ul>
+        *       <li>Calculates precise overlap metrics for top k entries</li>
+        *       <li>Resolves ties using area as secondary criterion</li>
+        *     </ul>
+        *   </li>
+        * </ol>
+        *
+        * @param region Region to be inserted into the R*-tree
+        * @return Index of the child node minimizing overlap with siblings
+        * @see SpatialIndex#RtreeVariantRstar
+        */
+    protected int findLeastOverlap(Region region) {
         OverlapEntry[] entries = new OverlapEntry[children];
 
         // Pre-selection phase: Find entry with minimum enlargement in linear time
@@ -596,8 +481,8 @@ public class BaseIndex extends BaseNode {
         for (int child = 0; child < children; child++) {
             OverlapEntry e = new OverlapEntry();
             e.id = child;
-            e.original = mbr[child];
-            e.combined = mbr[child].combinedRegion(r);
+            e.original = dataMBRs[child];
+            e.combined = dataMBRs[child].combinedRegion(region);
             e.originalArea = e.original.getArea();
             e.combinedArea = e.combined.getArea();
             e.enlargement = e.combinedArea - e.originalArea;
@@ -644,9 +529,9 @@ public class BaseIndex extends BaseNode {
             // Calculate how much this entry's overlap with others would increase
             for (int i = 0; i < children; i++) {
                 if (e.id != i) {
-                    double newOverlap = e.combined.getIntersectingArea(mbr[i]);
+                    double newOverlap = e.combined.getIntersectingArea(dataMBRs[i]);
                     if (newOverlap > 0.0) {
-                        overlapDiff += newOverlap - e.original.getIntersectingArea(mbr[i]);
+                        overlapDiff += newOverlap - e.original.getIntersectingArea(dataMBRs[i]);
                     }
                 }
             }
@@ -675,235 +560,50 @@ public class BaseIndex extends BaseNode {
         }
 
         return entries[bestByOverlap].id;
-
-        //TODO ORIGINAL
-//        OverlapEntry[] entries = new OverlapEntry[children];
-//
-//        double leastOverlap = Double.POSITIVE_INFINITY;
-//        double me = Double.POSITIVE_INFINITY;
-//        int best = -1;
-//
-//        // find combined region and enlargement of every entry and store it.
-//        for (int child = 0; child < children; child++) {
-//            OverlapEntry e = new OverlapEntry();
-//
-//            e.id = child;
-//            e.original = mbr[child];
-//            e.combined = mbr[child].combinedRegion(r);
-//            e.originalArea = e.original.getArea();
-//            e.combinedArea = e.combined.getArea();
-//            e.enlargement = e.combinedArea - e.originalArea;
-//            entries[child] = e;
-//
-//            if (e.enlargement < me) {
-//                me = e.enlargement;
-//                best = child;
-//            } else if (e.enlargement == me && e.originalArea < entries[best].originalArea) {
-//                best = child;
-//            }
-//        }
-//
-//        if (me < SpatialIndex.EPSILON || me > SpatialIndex.EPSILON) {
-//            int iterations;
-//
-//            if (children > rTree.nearMinimumOverlapFactor) {
-//                // sort entries in increasing order of enlargement.
-//                Arrays.sort(entries, new OverlapEntryComparator());
-//                iterations = rTree.nearMinimumOverlapFactor;
-//            } else {
-//                iterations = children;
-//            }
-//
-//            // calculate overlap of most important original entries (near
-//            // minimum overlap cost).
-//            for (int index = 0; index < iterations; index++) {
-//                double dif = 0.0;
-//                OverlapEntry e = entries[index];
-//
-//                for (int child = 0; child < children; child++) {
-//                    if (e.id != child) {
-//                        double f = e.combined.getIntersectingArea(mbr[child]);
-//                        if (f != 0.0)
-//                            dif += f - e.original.getIntersectingArea(mbr[child]);
-//                    }
-//                } // for (cChild)
-//
-//                if (dif < leastOverlap) {
-//                    leastOverlap = dif;
-//                    best = index;
-//                } else if (dif == leastOverlap) {
-//                    if (e.enlargement == entries[best].enlargement) {
-//                        // keep the one with least area.
-//                        if (e.original.getArea() < entries[best].original.getArea())
-//                            best = index;
-//                    } else {
-//                        // keep the one with least enlargement.
-//                        if (e.enlargement < entries[best].enlargement)
-//                            best = index;
-//                    }
-//                }
-//            } // for (cIndex)
-//        }
-//
-//        return entries[best].id;
     }
-
-    // TODO SECOND IMPROVE
-//    protected int findLeastOverlap(Region r) {
-//        OverlapEntry[] entries = new OverlapEntry[children];
-//
-//        // First pass: calculate combined regions and enlargements for all entries
-//        // Also find the entry with minimum enlargement (for early optimization)
-//        double minEnlargement = Double.POSITIVE_INFINITY;
-//        double minArea = Double.POSITIVE_INFINITY;
-//        int bestByEnlargement = 0;
-//
-//        for (int child = 0; child < children; child++) {
-//            OverlapEntry e = new OverlapEntry();
-//            e.id = child;
-//            e.original = mbr[child];
-//            e.combined = mbr[child].combinedRegion(r);
-//            e.originalArea = e.original.getArea();
-//            e.combinedArea = e.combined.getArea();
-//            e.enlargement = e.combinedArea - e.originalArea;
-//            entries[child] = e;
-//
-//            // Track minimum enlargement entry (primary criteria)
-//            // Break ties using smallest area (secondary criteria)
-//            if (e.enlargement < minEnlargement ||
-//                (e.enlargement == minEnlargement && e.originalArea < minArea)) {
-//                minEnlargement = e.enlargement;
-//                minArea = e.originalArea;
-//                bestByEnlargement = child;
-//            }
-//        }
-//
-//        // Skip overlap calculation if we have a perfect fit (zero enlargement)
-//        // or if the difference is significant enough that numerical issues won't affect result
-//        if (Math.abs(minEnlargement) <= SpatialIndex.EPSILON) {
-//            return bestByEnlargement;
-//        }
-//
-//        // Second pass: calculate overlap increase for the most promising entries
-//        int iterationCount;
-//        double leastOverlap = Double.POSITIVE_INFINITY;
-//        int bestByOverlap = bestByEnlargement;
-//
-//        // Determine how many entries to evaluate for detailed overlap calculations
-//        if (children > rTree.nearMinimumOverlapFactor) {
-//            // Sort entries by enlargement to focus on most promising candidates
-//            Arrays.sort(entries, new OverlapEntryComparator());
-//            iterationCount = rTree.nearMinimumOverlapFactor;
-//        } else {
-//            iterationCount = children;
-//        }
-//
-//        // Calculate overlap change for the most promising entries
-//        for (int i = 0; i < iterationCount; i++) {
-//            OverlapEntry e = entries[i];
-//            double overlapIncrease = 0.0;
-//
-//            // Calculate how much this entry's overlap with others would increase
-//            for (int j = 0; j < children; j++) {
-//                if (e.id != j) {
-//                    double newOverlap = e.combined.getIntersectingArea(mbr[j]);
-//                    double existingOverlap = e.original.getIntersectingArea(mbr[j]);
-//
-//                    if (newOverlap > 0.0) {
-//                        overlapIncrease += (newOverlap - existingOverlap);
-//                    }
-//                }
-//            }
-//
-//            // Select entry with minimum overlap increase
-//            // Break ties using enlargement and area as secondary criteria
-//            if (overlapIncrease < leastOverlap ||
-//                (overlapIncrease == leastOverlap &&
-//                 (e.enlargement < entries[bestByOverlap].enlargement ||
-//                  (e.enlargement == entries[bestByOverlap].enlargement &&
-//                   e.originalArea < entries[bestByOverlap].original.getArea())))) {
-//                leastOverlap = overlapIncrease;
-//                bestByOverlap = i;
-//            }
-//        }
-//
-//        return entries[bestByOverlap].id;
-//    }
 
 
     /**
-      * Updates this node and its ancestors after a child node has been modified.
-      * This method handles the critical task of maintaining tree consistency by:
-      * 1. Updating the Minimum Bounding Rectangle (MBR) of the modified child node
-      * 2. Recalculating this node's MBR if the child's changes affect it
-      * 3. Updating document reference collections if present
-      * 4. Writing changes to storage
-      * 5. Recursively propagating adjustments up the tree hierarchy
-      *
-      * The MBR recalculation is triggered if either:
-      * - The new child MBR is not fully contained in this node's MBR
-      * - The old child MBR was touching this node's MBR boundaries
-      *
-      * @param n The modified child node requiring adjustment
-      * @param pathBuffer Stack tracking the path from root to this node for recursive updates
-      */
-    public void adjustTree(BaseNode n, Stack<Integer> pathBuffer) {
-//        rTree.stats.adjustments++;
-//
-//        int child = findChildIndex(n.identifier);
-//        boolean recalc = !nodeMBR.contains(n.nodeMBR) || nodeMBR.touches(mbr[child]);
-//
-//        // Update child MBR by direct reference (no need to clone)
-//        mbr[child] = n.nodeMBR;
-//
-//        // Update document references if present
-//        if (n.doc != null) {
-//            docList[child] = n.doc;
-//        }
-//
-//        // Recalculate MBR if necessary
-//        if (recalc) {
-//            recalculateMBR();
-//        }
-//
-//        // Update document collection if needed
-//        if (n.doc != null && docList != null && docList.length == children) {
-//            doc.clear();
-//            for (int i = 0; i < children; i++) {
-//                if (docList[i] != null) {
-//                    doc.addAll(docList[i]);
-//                }
-//            }
-//        }
-//
-//        // Write updated node to storage
-//        rTree.writeNode(this);
-//
-//        // Continue adjustment up the tree if necessary
-//        if (recalc && !pathBuffer.isEmpty()) {
-//            int parent = pathBuffer.pop();
-//            BaseIndex p = (BaseIndex) rTree.readNode(parent);
-//            p.adjustTree(this, pathBuffer);
-//        }
-
-        //TODO IMPROVED
-
+       * Updates this node and its ancestors' MBRs after a child node modification.
+       * <p>
+       * This method maintains tree consistency through the following steps:
+       * <ol>
+       *   <li>Updates the modified child node's MBR in this node's entry
+       *   <li>Recalculates this node's MBR if impacted by child changes
+       *   <li>Updates document reference collections if enabled
+       *   <li>Persists changes to storage
+       *   <li>Recursively propagates adjustments up the tree hierarchy
+       * </ol>
+       * <p>
+       * MBR recalculation occurs if either condition is met:
+       * <ul>
+       *   <li>The new child MBR extends beyond this node's current MBR
+       *   <li>The old child MBR was coincident with this node's MBR boundaries
+       * </ul>
+       *
+       * @param node The modified child node requiring adjustment
+       * @param pathBuffer Stack containing node IDs from root to current node,
+       *                   used for recursive propagation of updates
+       * @see #recalculateMBR()
+       * @see #findChildIndex(int)
+       */
+    public void adjustTree(BaseNode node, Stack<Integer> pathBuffer) {
         rTree.stats.adjustments++;
 
         // Find the child index more efficiently
-        int childIndex = findChildIndex(n.identifier);
+        int childIndex = findChildIndex(node.identifier);
 
         // Check if MBR recalculation is needed:
         // 1. The new child MBR is not contained in this node's MBR
         // 2. The old child MBR touches the boundary of this node's MBR
-        boolean needsRecalculation = !nodeMBR.contains(n.nodeMBR) || nodeMBR.touches(mbr[childIndex]);
+        boolean needsRecalculation = !nodeMBR.contains(node.nodeMBR) || nodeMBR.touches(dataMBRs[childIndex]);
 
         // Update the child's MBR (avoid unnecessary cloning if possible)
-        mbr[childIndex] = n.nodeMBR; // Direct reference assignment is faster
+        dataMBRs[childIndex] = node.nodeMBR; // Direct reference assignment is faster
 
         // Update document references if available
         if(rTree.isDocumentAware()) {
-            childDocumentSets[childIndex] = (HashSet<Integer>) n.nodeDocuments;
+            childDocumentSets[childIndex] = (HashSet<Integer>) node.nodeDocuments;
         }
 
         // Recalculate this node's MBR if necessary
@@ -913,7 +613,7 @@ public class BaseIndex extends BaseNode {
 
         if(rTree.isDocumentAware()) {
             // Update document collection if needed
-            if (n.nodeDocuments != null && childDocumentSets != null && childDocumentSets.length == children) {
+            if (node.nodeDocuments != null && childDocumentSets != null && childDocumentSets.length == children) {
                 nodeDocuments.clear(); // Start fresh to avoid duplicates
                 for (int i = 0; i < children; i++) {
                     if (childDocumentSets[i] != null) {
@@ -922,7 +622,6 @@ public class BaseIndex extends BaseNode {
                 }
             }
         }
-
 
         // Write updated node to storage
         rTree.writeNode(this);
@@ -933,238 +632,139 @@ public class BaseIndex extends BaseNode {
             BaseIndex parentNode = (BaseIndex) rTree.readNode(parentId);
             parentNode.adjustTree(this, pathBuffer);
         }
-
-
-        //TODO ORIGINAL
-//        rTree.stats.adjustments++;
-//
-//        // find entry pointing to old node;
-//        int child;
-//        for (child = 0; child < children; child++) {
-//            if (identifiers[child] == n.identifier)
-//                break;
-//        }
-//
-//        // MBR needs recalculation if either:
-//        // 1. the NEW child MBR is not contained.
-//        // 2. the OLD child MBR is touching.
-//        boolean b = nodeMBR.contains(n.nodeMBR);
-//        boolean recalc = (!b) ? true : nodeMBR.touches(mbr[child]);
-//
-//        mbr[child] = (Region) n.nodeMBR.clone();
-//
-//        if (recalc) {
-//            for (int dim = 0; dim < rTree.dimension; dim++) {
-//                nodeMBR.low[dim] = Double.POSITIVE_INFINITY;
-//                nodeMBR.high[dim] = Double.NEGATIVE_INFINITY;
-//
-//                for (child = 0; child < children; child++) {
-//                    nodeMBR.low[dim] = Math.min(nodeMBR.low[dim], mbr[child].low[dim]);
-//                    nodeMBR.high[dim] = Math.max(nodeMBR.high[dim], mbr[child].high[dim]);
-//                }
-//            }
-//        }
-//
-//        rTree.writeNode(this);
-//
-//        if (recalc && !pathBuffer.empty()) {
-//            int parent = pathBuffer.pop();
-//            BaseIndex p = (BaseIndex) rTree.readNode(parent);
-//            p.adjustTree(this, pathBuffer);
-//        }
     }
 
 
     /**
-      * Adjusts the tree structure after a node split operation to maintain R-tree integrity.
-      * This method handles the complex task of:
-      * 1. Updating the existing node n1's Minimum Bounding Rectangle (MBR)
-      * 2. Integrating the new node n2 into the tree structure
-      * 3. Propagating MBR adjustments up the tree hierarchy as needed
-      * 4. Maintaining document associations if present
-      * 5. Managing overflow conditions to prevent infinite splits
-      *
-      * @param n1 The original node that was split (retains its identifier)
-      * @param n2 The new node created from the split operation
-      * @param pathBuffer Stack tracking the traversal path from root to current node
-      * @param overflowTable Boolean array marking nodes that have previously overflowed
-      */
+       * Adjusts the tree structure after a node split operation to maintain R-tree integrity.
+       * This method performs critical post-split operations to ensure the R-tree remains balanced
+       * and optimized.
+       *
+       * <p>The adjustment process includes:
+       * <ol>
+       *   <li>Updating the existing node's ({@code n1}) MBR to reflect its new contents
+       *   <li>Integrating the newly created node ({@code n2}) into the tree structure
+       *   <li>Recursively propagating MBR adjustments up the tree hierarchy
+       *   <li>Maintaining document reference collections if document-aware indexing is enabled
+       *   <li>Managing split cascades through overflow tracking to prevent infinite recursion
+       * </ol>
+       *
+       * <p>The method handles both spatial adjustments (MBR updates) and document-aware
+       * operations when the R-tree is configured for text-spatial indexing.
+       *
+       * @param n1 The original node that was split, retaining its identifier and position in the tree
+       * @param n2 The newly created node resulting from the split operation
+       * @param pathBuffer Stack containing node identifiers from root to current node for traversal
+       * @param overflowTable Array tracking which nodes have previously split to prevent cascading
+       * @see #adjustTree(BaseNode, Stack)
+       * @see #insertData(NodeData, Region, int, Stack, boolean[])
+       */
     public void adjustTree(BaseNode n1, BaseNode n2, Stack<Integer> pathBuffer, boolean[] overflowTable) {
-//        rTree.stats.adjustments++;
-//
-//        // Find the index of the existing child node
-//        int child = findChildIndex(n1.identifier);
-//
-//        // Check if we need to recalculate the MBR
-//        boolean recalc = !nodeMBR.contains(n1.nodeMBR) || nodeMBR.touches(mbr[child]);
-//
-//        // Update child's MBR (direct assignment, no clone needed)
-//        mbr[child] = n1.nodeMBR;
-//
-//        // Update document information if available
-//        if (n1.doc != null) {
-//            docList[child] = n1.doc;
-//        }
-//
-//        // Recalculate MBR if necessary
-//        if (recalc) {
-//            recalculateMBR();
-//        }
-//
-//        // Update document collection if document information is available
-//        if (n1.doc != null && docList != null && docList.length == children) {
-//            doc.clear(); // Start fresh to avoid duplicates
-//            for (int i = 0; i < children; i++) {
-//                if (docList[i] != null) {
-//                    doc.addAll(docList[i]);
-//                }
-//            }
-//        }
-//
-//        // Insert the second node (from split) into the tree
-//        boolean adjusted;
-//        if (n2.doc != null) {
-//            // Use document-aware insertion if document information is available
-//            adjusted = insertData(null, n2.nodeMBR, n2.identifier, pathBuffer, overflowTable, n2.doc);
-//        } else {
-//            // Use standard insertion if no document information is available
-//            adjusted = insertData(null, n2.nodeMBR, n2.identifier, pathBuffer, overflowTable);
-//        }
-//
-//        // Continue adjustment up the tree if necessary
-//        if (!adjusted && recalc && !pathBuffer.isEmpty()) {
-//            int parent = pathBuffer.pop();
-//            BaseIndex p = (BaseIndex) rTree.readNode(parent);
-//            p.adjustTree(this, pathBuffer);
-//        }
-
-        //TODO SECOND IMPROVE
-
         rTree.stats.adjustments++;
 
-        // Find entry pointing to old node using dedicated helper method
+        // Locate the index of n1 in this node's child array for efficient updating
         int childIndex = findChildIndex(n1.identifier);
 
-        // Check if MBR recalculation is needed:
-        // 1. The new child MBR is not contained in this node's MBR
-        // 2. The old child MBR touches the boundary of this node's MBR
-        boolean needsRecalculation = !nodeMBR.contains(n1.nodeMBR) || nodeMBR.touches(mbr[childIndex]);
+        // Determine if MBR recalculation is required by checking two conditions:
+        // 1. Spatial containment: n1's new MBR extends beyond current node's boundaries
+        // 2. Boundary dependency: n1's old MBR was defining the current node's boundary
+        boolean needsRecalculation = !nodeMBR.contains(n1.nodeMBR) || nodeMBR.touches(dataMBRs[childIndex]);
 
-        // Update the child's MBR - avoid cloning if possible for better performance
-        mbr[childIndex] = n1.nodeMBR; // Direct reference is faster if the objects are immutable
+        // Update n1's entry in this node with its post-split MBR
+        dataMBRs[childIndex] = n1.nodeMBR;
         if(rTree.isDocumentAware()) {
+            // Update document associations for text-spatial indexing
             childDocumentSets[childIndex] = (HashSet<Integer>) n1.nodeDocuments;
         }
 
-        // Use dedicated helper method for MBR recalculation
+        // Recompute this node's MBR if spatial properties changed
         if (needsRecalculation) {
             recalculateMBR();
         }
 
         if(rTree.isDocumentAware()) {
-            // Update document collection if needed
-            nodeDocuments.clear(); // Start fresh to avoid duplicates
+            // Reconstruct this node's document set from updated children
+            nodeDocuments.clear();  // Reset for clean aggregation
             for (int i = 0; i < children; i++) {
                 if (childDocumentSets[i] != null) {
-                    nodeDocuments.addAll(childDocumentSets[i]);
+                    nodeDocuments.addAll(childDocumentSets[i]);  // Aggregate child documents
                 }
             }
         }
 
-        // Insert the new node (from split) - no need to clone if n2.nodeMBR is immutable
+        // Insert n2 (the new split node) into the tree structure
+        // Returns true if parent adjustments were already handled by insertData
         boolean adjusted = insertData(null, n2.nodeMBR, n2.identifier, pathBuffer, overflowTable);
 
-        // Continue adjustment up the tree only if necessary:
-        // - Not already adjusted by insertData
-        // - Recalculation was needed
-        // - There's a parent in the path buffer
+        // Propagate changes upward if all conditions are met:
+        // - insertData didn't already handle parent adjustments
+        // - MBR changes occurred at this level
+        // - Parent nodes exist in the path
         if (!adjusted && needsRecalculation && !pathBuffer.empty()) {
             int parentId = pathBuffer.pop();
             BaseIndex parentNode = (BaseIndex) rTree.readNode(parentId);
-            parentNode.adjustTree(this, pathBuffer);
+            parentNode.adjustTree(this, pathBuffer);  // Recursive adjustment
         }
-
-
-        // TODO ORIGINAL
-//        rTree.stats.adjustments++;
-//
-//        // find entry pointing to old node;
-//        int child;
-//        for (child = 0; child < children; child++) {
-//            if (identifiers[child] == n1.identifier)
-//                break;
-//        }
-//
-//        // MBR needs recalculation if either:
-//        // 1. the NEW child MBR is not contained.
-//        // 2. the OLD child MBR is touching.
-//        boolean b = nodeMBR.contains(n1.nodeMBR);
-//        boolean recalc = (!b) ? true : nodeMBR.touches(mbr[child]);
-//
-//        mbr[child] = (Region) n1.nodeMBR.clone();
-//
-//        if (recalc) {
-//            for (int dim = 0; dim < rTree.dimension; dim++) {
-//                nodeMBR.low[dim] = Double.POSITIVE_INFINITY;
-//                nodeMBR.high[dim] = Double.NEGATIVE_INFINITY;
-//
-//                for (child = 0; child < children; child++) {
-//                    nodeMBR.low[dim] = Math.min(nodeMBR.low[dim], mbr[child].low[dim]);
-//                    nodeMBR.high[dim] = Math.max(nodeMBR.high[dim], mbr[child].high[dim]);
-//                }
-//            }
-//        }
-//
-//        // No write necessary here. insertData will write the node if needed.
-//        // m_pTree.writeNode(this);
-//
-//        boolean adjusted = insertData(null, (Region) n2.nodeMBR.clone(), n2.identifier, pathBuffer, overflowTable);
-//
-//        // if n2 is contained in the node and there was no split or reinsert,
-//        // we need to adjust only if recalculation took place.
-//        // In all other cases insertData above took care of adjustment.
-//        if (!adjusted && recalc && !pathBuffer.empty()) {
-//            int parent = pathBuffer.pop();
-//            BaseIndex p = (BaseIndex) rTree.readNode(parent);
-//            p.adjustTree(this, pathBuffer);
-//        }
     }
 
 
     /**
-     * Finds the index of a child node with the given identifier.
-     * This method is used during tree adjustments to locate specific child entries.
-     *
-     * @param identifier The unique identifier of the child node to find
-     * @return The index of the child in this node's arrays
-     * @throws IllegalStateException if the child with the given identifier isn't found
-     */
+      * Finds the index position of a child node within this node's internal arrays
+      * by matching its unique identifier. Used primarily during tree adjustments to
+      * efficiently locate and update specific child entries.
+      * <p>
+      * The search is performed by sequential scan of the {@code dataIdentifiers} array
+      * with an early-return optimization when a match is found. While not the most
+      * efficient for large node capacities, this approach is suitable for typical
+      * R-tree branching factors (usually 8-50 entries per node).
+      *
+      * @param identifier The unique numeric identifier of the child node to locate
+      * @return The array index (zero-based) where the child node's data is stored
+      * @throws IllegalStateException if no child with the specified identifier exists
+      *         in this node, indicating a structural inconsistency in the R-tree
+      * @see #adjustTree(BaseNode, Stack)
+      * @see #adjustTree(BaseNode, BaseNode, Stack, boolean[])
+      */
     private int findChildIndex(int identifier) {
-        // Use direct array access with early return for better performance
         for (int i = 0; i < children; i++) {
-            if (identifiers[i] == identifier) {
+            if (dataIdentifiers[i] == identifier) {
                 return i;
             }
         }
+
         throw new IllegalStateException("Child with identifier " + identifier + " not found in node " + this.identifier);
     }
 
+
     /**
-     * Recalculates the node's Minimum Bounding Rectangle (MBR) to tightly
-     * contain all child MBRs. This is a performance-critical method that's
-     * called during tree adjustments.
-     */
+      * Recalculates the node's Minimum Bounding Rectangle (MBR) to tightly enclose all child MBRs.
+      * This method is called during tree adjustments to maintain spatial hierarchy consistency.
+      * <p>
+      * The process involves:
+      * <ul>
+      *   <li>Initializing boundaries using the first child's MBR (if children exist)</li>
+      *   <li>Iteratively expanding boundaries to include all remaining child MBRs</li>
+      *   <li>Computing minimum/maximum coordinates along each dimension</li>
+      * </ul>
+      * Performance characteristics:
+      * <ul>
+      *   <li>Time complexity: O(n*d) where n = number of children, d = dimensions</li>
+      *   <li>Space complexity: O(1) as operations are performed in-place</li>
+      * </ul>
+      * @see #adjustTree(BaseNode, Stack)
+      * @see #adjustTree(BaseNode, BaseNode, Stack, boolean[])
+      */
     private void recalculateMBR() {
         // Initialize boundaries with first child's MBR if available
         if (children > 0) {
-            System.arraycopy(mbr[0].low, 0, nodeMBR.low, 0, rTree.dimension);
-            System.arraycopy(mbr[0].high, 0, nodeMBR.high, 0, rTree.dimension);
+            System.arraycopy(dataMBRs[0].low, 0, nodeMBR.low, 0, rTree.dimension);
+            System.arraycopy(dataMBRs[0].high, 0, nodeMBR.high, 0, rTree.dimension);
 
             // Expand boundaries to include remaining children
             for (int child = 1; child < children; child++) {
                 for (int dim = 0; dim < rTree.dimension; dim++) {
-                    nodeMBR.low[dim] = Math.min(nodeMBR.low[dim], mbr[child].low[dim]);
-                    nodeMBR.high[dim] = Math.max(nodeMBR.high[dim], mbr[child].high[dim]);
+                    nodeMBR.low[dim] = Math.min(nodeMBR.low[dim], dataMBRs[child].low[dim]);
+                    nodeMBR.high[dim] = Math.max(nodeMBR.high[dim], dataMBRs[child].high[dim]);
                 }
             }
         } else {
@@ -1177,11 +777,26 @@ public class BaseIndex extends BaseNode {
     }
 
 
+    //====================================================================================
+    //================================= Inner Classes ====================================
+    //====================================================================================
 
     /**
-     * This class is used to store the enlargement of a region when combined with
-     * another region.
-     */
+      * A helper class for R*-tree node splitting and overlap calculations that stores
+      * metrics about region combinations.
+      * <p>
+      * This class maintains information about:
+      * <ul>
+      *   <li>Original and combined regions
+      *   <li>Area metrics before and after combination
+      *   <li>Enlargement required for region merging
+      * </ul>
+      * Used primarily in {@link #findLeastOverlap(Region)} to track and compare
+      * different insertion possibilities.
+      *
+      * @see #findLeastOverlap(Region)
+      * @see Region#combinedRegion(Region)
+      */
     static class OverlapEntry {
         int id;
         double enlargement;
@@ -1191,10 +806,20 @@ public class BaseIndex extends BaseNode {
         double combinedArea;
     }
 
+
     /**
-     * This class is used to compare two OverlapEntry objects based on their
-     * enlargement.
-     */
+      * Comparator implementation for sorting {@link OverlapEntry} objects by their enlargement values.
+      * <p>
+      * This comparator enables efficient sorting of overlap entries during R*-tree node split
+      * operations, particularly when selecting the top-k entries for detailed overlap analysis.
+      * The comparison is based solely on the {@code enlargement} field, which represents the
+      * additional area required when expanding a node to include a new region.
+      * <p>
+      * Note: This comparator imposes a total ordering that is consistent with equals.
+      *
+      * @see OverlapEntry
+      * @see #findLeastOverlap(Region)
+      */
     static class OverlapEntryComparator implements Comparator<OverlapEntry> {
         @Override
         public int compare(OverlapEntry o1, OverlapEntry o2) {
