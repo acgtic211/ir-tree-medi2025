@@ -2,21 +2,44 @@ package org.ual.spatiotextualindex.irtreebase;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+
 import org.ual.documentindex.IDocumentIndex;
 import org.ual.query.Query;
 import org.ual.querytype.AggregateSKNNQuery;
-import org.ual.spatialindex.spatialindex.Cost;
-//import org.ual.querytype.NNEntryExtended;
 import org.ual.querytype.SKNNQuery;
 import org.ual.spatialindex.parameters.DatasetParameters;
 import org.ual.spatialindex.rtree.RTree;
 import org.ual.spatialindex.rtreebase.BaseNode;
 import org.ual.spatialindex.spatialindex.*;
+import org.ual.spatialindex.spatialindex.Cost;
 import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
 
 import java.util.*;
 
+/**
+   * Base class for IR-Tree implementations that combines spatial indexing (R-tree) with
+   * textual indexing capabilities. The IR-tree extends the R-tree structure by incorporating
+   * inverted files at each node to enable efficient processing of both spatial and keyword-based
+   * queries.
+   *
+   * <p>This class provides core functionality for:
+   * <ul>
+   *   <li>Spatial indexing through R-tree structure inheritance
+   *   <li>Textual indexing through inverted file integration
+   *   <li>Combined spatio-textual query processing
+   *   <li>Support for boolean and ranking-based keyword search
+   *   <li>Various query types including Boolean Range, Boolean KNN, Top-k KNN, GNNK, and SGNNK
+   * </ul>
+   *
+   * <p>The IR-Tree structure maintains inverted files at each node level, allowing efficient
+   * pruning based on both spatial proximity and keyword relevance simultaneously. This enables
+   * faster query processing compared to sequential filtering approaches.
+   *
+   * @see RTree
+   * @see ISpatioTextualIndex
+   * @see IDocumentIndex
+   */
 public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
     private static final Logger logger = LogManager.getLogger(IRTreeBase.class);
 
@@ -25,18 +48,41 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
 
     protected final int numberOfClusters;
 
+    /**
+      * Constructs an IRTreeBase instance with the specified properties, storage manager, and dataset parameters.
+      * This base constructor initializes the IR-tree infrastructure by setting up both the spatial (R-tree)
+      * and textual indexing components.
+      *
+      * @param propertySet The set of properties defining the configuration of the IR-tree, including:
+      *                   - NumberOfClusters: Number of text clusters (default: 0)
+      *                   - BetaArea: Area coefficient for node splitting (default: 0.1)
+      * @param storageManager The storage manager responsible for handling persistent storage operations
+      *                      and managing the tree's node data on disk.
+      * @param datasetParameters Parameters describing the dataset characteristics, including:
+      *                         - Dimension bounds
+      *                         - Maximum distances
+      *                         - Statistical information
+      * @throws IllegalArgumentException if the NumberOfClusters property is negative
+      */
     public IRTreeBase(PropertySet propertySet, IStorageManager storageManager, DatasetParameters datasetParameters) {
         super(propertySet, storageManager, datasetParameters);
-        //this.stats = new Statistics();
 
         this.numberOfClusters = this.getIntegerProperty(propertySet, "NumberOfClusters", i -> i >= 0,
                 "Property NumberOfClusters must be >= 0");
     }
 
 
+    /**
+      * Registers default values for properties specific to the IR-tree implementation.
+      * This method is called during initialization to set up class-specific defaults
+      * like NumberOfClusters and BetaArea that extend the base R-tree properties.
+      *
+      * @see #defaultValues
+      * @see RTree#registerSubclassDefaultValues()
+      */
     @Override
     protected void registerSubclassDefaultValues() {
-        super.registerSubclassDefaultValues(); // Good practice
+        super.registerSubclassDefaultValues();
 
         // Register defaults for properties specific to this SubClass
         defaultValues.put("NumberOfClusters", DEFAULT_NUMBER_CLUSTERS);
@@ -48,287 +94,223 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
         logger.debug("SubClass specific default values registered.");
     }
 
-    // Example method to initialize properties in the subclass
-//    public void initializeProperties(PropertySet propertySet) {
-//        // Initialize base class properties (inherited)
-//        this.numberOfClusters = this.getIntegerProperty(propertySet, "NumberOfClusters", i -> i > 0,
-//                "Property NumberOfClusters must be > 0");
-//
-//        // Initialize subclass specific properties
-//        this.subPrecision = this.getDoubleProperty(propertySet, "SubPrecision", p -> p > 0 && p < 1,
-//                "SubPrecision must be between 0 and 1 (exclusive)");
-//        this.processingMode = this.getEnumProperty(propertySet, "Mode", ProcessingMode.class, m -> m != null,
-//                "ProcessingMode must be set");
-//        this.maxIterations = this.getIntegerProperty(propertySet, "MaxIterations", i -> i >= 10,
-//                "MaxIterations must be at least 10");
-//
-//        logger.info("SubClass properties initialized: NumClusters={}, SubPrecision={}, Mode={}, MaxIterations={}",
-//                this.numberOfClusters, this.subPrecision, this.processingMode, this.maxIterations);
-//
-//        // Test getting an initial status (defined in BaseClass)
-//        Status initialStatus = this.getEnumProperty(propertySet, "InitialStatus", Status.class, s -> true, "Status check");
-//        logger.info("Retrieved InitialStatus: {}", initialStatus);
-//    }
 
+    //==========================================================================================
+    //====================================== Query methods =====================================
+    //==========================================================================================
 
+    //==========================================================================================
+    //================================== GNNK and SGNNK Queries ================================
+    //==========================================================================================
 
-
-
-//    @Override
-//    protected int getIntegerProperty(PropertySet propertySet, String key, Predicate<Integer> validator, String errorMessage) {
-//        Object var = propertySet.getProperty(key);
-//        if (var instanceof Integer) {
-//            int value = (Integer) var;
-//            if (validator.test(value)) {
-//                return value;
-//            }
-//            throw new IllegalArgumentException(errorMessage);
-//        }
-//
-//        logger.warn("Property '{}' not found or invalid. Using default value.", key);
-//        return getDefaultIntegerValue(key);
-//    }
-
-//    private int getDefaultIntegerValue(String key) {
-//        switch (key) {
-//            case "NumberOfClusters": return DEFAULT_NUMBER_CLUSTERS;
-//            default: throw new IllegalArgumentException("No default value defined for key: " + key);
-//        }
-//    }
-
-//    @Override
-//    protected double getDoubleProperty(PropertySet propertySet, String key, Predicate<Double> validator, String errorMessage) {
-//        Object var = propertySet.getProperty(key);
-//        if (var instanceof Double) {
-//            double value = (Double) var;
-//            if (validator.test(value)) {
-//                return value;
-//            }
-//            throw new IllegalArgumentException(errorMessage);
-//        }
-//
-//        logger.warn("Property '{}' not found or invalid. Using default value.", key);
-//        return getDefaultDoubleValue(key);
-//    }
-
-//    private double getDefaultDoubleValue(String key) {
-//        switch (key) {
-//            case "BetaArea": return DEFAULT_BETA_AREA;
-//            default: throw new IllegalArgumentException("No default value defined for key: " + key);
-//        }
-//    }
-
-
-    //============================
-    // Query methods
-    //============================
-
+    /**
+     * Performs a Group Nearest Neighbor with Keywords (GNNK) query using a baseline approach.
+     * This algorithm finds top-k objects that minimize the aggregate distance to a group of queries,
+     * considering both spatial proximity and textual relevance.
+     *
+     * <p>The implementation uses a best-first traversal strategy where:
+     * <ul>
+     *   <li>Nodes are processed in order of increasing aggregate cost</li>
+     *   <li>A candidate set of k best results is maintained</li>
+     *   <li>Pruning occurs when node costs exceed the kth best result</li>
+     * </ul>
+     *
+     * @param invertedFile Document index used for textual relevance calculation
+     * @param gnnkQuery Query object containing multiple sub-queries and aggregation method
+     * @param topk Number of results to return
+     * @return List of results sorted by ascending aggregate cost (best matches first)
+     */
     @Override
     public List<AggregateSKNNQuery.Result> gnnkBaseline(IDocumentIndex invertedFile, AggregateSKNNQuery gnnkQuery, int topk) {
-        LinkedList<NNEntry> list = new LinkedList<>();
-        NNEntry root = new NNEntry(new RtreeEntry(rootID, false), new Cost(0, 0, 0));
-        list.add(root);
+        // Processing queue for the tree traversal
+        LinkedList<NNEntry> searchQueue = new LinkedList<>();
+        NNEntry rootEntry = new NNEntry(new RtreeEntry(rootID, false), new Cost(0, 0, 0));
+        searchQueue.add(rootEntry);
 
-        // Current (at most) k best objects, sorted according to their decreasing value of cost.
-        // So the highest cost object will always be on top.
-        PriorityQueue<AggregateSKNNQuery.Result> currentBestObjects =
+        // Priority queue to maintain the k best objects found so far (highest cost at top)
+        PriorityQueue<AggregateSKNNQuery.Result> candidateResults =
                 new PriorityQueue<>(topk, new WorstFirstNNEntryComparator());
-        // Dummy objects
+
+        // Initialize with dummy objects having maximum cost
         for (int i = 0; i < topk; i++) {
-            currentBestObjects.add(new AggregateSKNNQuery.Result(-1, new Cost(0, 0, Double.MAX_VALUE)));
+            candidateResults.add(new AggregateSKNNQuery.Result(-1, new Cost(0, 0, Double.MAX_VALUE)));
         }
 
-        // Cost of the highest valued node of current best objects
-        double costBound = Double.MAX_VALUE;
+        // Threshold for pruning - initially set to maximum
+        double pruningThreshold = Double.MAX_VALUE;
 
-        while (!list.isEmpty()) {
-            NNEntry first = list.poll();
-            RtreeEntry rTreeEntry = (RtreeEntry) first.entry;
+        while (!searchQueue.isEmpty()) {
+            NNEntry currentEntry = searchQueue.poll();
+            RtreeEntry rTreeEntry = (RtreeEntry) currentEntry.entry;
 
-            if (first.cost.getCombinedCost() > costBound)
+            // Early pruning: skip if cost exceeds current kth best result
+            if (currentEntry.cost.getCombinedCost() > pruningThreshold) {
                 continue;
+            }
 
-            BaseNode n = readNode(rTreeEntry.getIdentifier());
+            BaseNode currentNode = readNode(rTreeEntry.getIdentifier());
             numOfVisitedNodes++;
 
-            HashMap<Integer, List<Cost>> costs = calculateQueryCosts(invertedFile, gnnkQuery.queries, n);
+            // Calculate cost for all queries against all children of current node
+            HashMap<Integer, List<Cost>> childCosts = calculateQueryCosts(invertedFile, gnnkQuery.queries, currentNode);
 
-            // Individual query costs are calculated, now calculate aggregate query cost
-            for (int child = 0; child < n.getChildrenCount(); child++) {
-                List<Cost> queryCosts = costs.get(child);
-                Cost aggregateCost = gnnkQuery.aggregator.getAggregateValue(queryCosts, gnnkQuery.getWeights());
+            // Process each child node
+            for (int childIndex = 0; childIndex < currentNode.getChildrenCount(); childIndex++) {
+                List<Cost> queryCostsForChild = childCosts.get(childIndex);
+                Cost aggregateCost = gnnkQuery.aggregator.getAggregateValue(queryCostsForChild, gnnkQuery.getWeights());
+                int childId = currentNode.getChildIdentifier(childIndex);
 
-                int childId = n.getChildIdentifier(child);
-                if (n.getLevel() == 0) {
-                    currentBestObjects.add(new AggregateSKNNQuery.Result(childId, aggregateCost));
-                    currentBestObjects.poll();
-                    assert currentBestObjects.peek() != null;
-                    costBound = currentBestObjects.peek().aggregateCost.getCombinedCost();
-                } else {
-                    rTreeEntry = new RtreeEntry(childId, false);
-                    NNEntry entry = new NNEntry(rTreeEntry, aggregateCost);
-                    list.addFirst(entry);
+                if (currentNode.getLevel() == 0) {  // Leaf node - data entry
+                    // Add to candidate results and remove worst entry
+                    candidateResults.add(new AggregateSKNNQuery.Result(childId, aggregateCost));
+                    candidateResults.poll();
+                    assert candidateResults.peek() != null;
+                    pruningThreshold = candidateResults.peek().aggregateCost.getCombinedCost();
+                } else {  // Non-leaf node - add to search queue for further processing
+                    RtreeEntry childEntry = new RtreeEntry(childId, false);
+                    NNEntry queueEntry = new NNEntry(childEntry, aggregateCost);
+                    searchQueue.addFirst(queueEntry);  // Add to front for depth-first behavior
                 }
             }
         }
 
-        List<AggregateSKNNQuery.Result> results = new ArrayList<>(currentBestObjects);
-        Collections.sort(results);
+        // Convert results to list and sort by ascending cost (best first)
+        List<AggregateSKNNQuery.Result> finalResults = new ArrayList<>(candidateResults);
+        Collections.sort(finalResults);
 
-        return results;
+        return finalResults;
     }
 
+
     /**
-     * @return A list of objects with size at most k,
-     * where objects are sorted according to the decreasing value of their costs.
-     */
+      * Performs a Subgroup Nearest Neighbor with Keywords (SGNNK) query using a baseline approach.
+      * This algorithm finds top-k objects that minimize the aggregate distance to a subgroup of queries,
+      * considering both spatial proximity and textual relevance.
+      *
+      * <p>The implementation uses a best-first traversal strategy where:
+      * <ul>
+      *   <li>Nodes are processed in order of increasing aggregate cost</li>
+      *   <li>A candidate set of k best results is maintained</li>
+      *   <li>Pruning occurs when node costs exceed the kth best result</li>
+      *   <li>For each node, queries are sorted by cost and the subgroup of lowest-cost queries is selected</li>
+      * </ul>
+      *
+      * @param invertedFile Document index used for textual relevance calculation
+      * @param sgnnkQuery Query object containing multiple sub-queries, aggregation method, and subgroup size
+      * @param topk Number of results to return
+      * @return List of results sorted by ascending aggregate cost (best matches first), where each result
+      *         contains an object ID, its aggregate cost, and the IDs of the subgroup queries used
+      */
     @Override
     public List<AggregateSKNNQuery.Result> sgnnkBaseline(IDocumentIndex invertedFile, AggregateSKNNQuery sgnnkQuery, int topk) {
-        LinkedList<NNEntry> list = new LinkedList<>();
-        NNEntry root = new NNEntry(new RtreeEntry(rootID, false), new Cost(0, 0, 0));
-        list.add(root);
+        // Processing queue for tree traversal
+        LinkedList<NNEntry> searchQueue = new LinkedList<>();
+        searchQueue.add(new NNEntry(new RtreeEntry(rootID, false), new Cost(0, 0, 0)));
 
-        // Current (at most) k best objects, sorted according to their decreasing value of cost.
-        // So the highest cost object will always be on top.
-        PriorityQueue<AggregateSKNNQuery.Result> currentBestObjects =
+        // Priority queue to maintain the k best objects (highest cost at top for easy removal)
+        PriorityQueue<AggregateSKNNQuery.Result> candidateResults =
                 new PriorityQueue<>(topk, new WorstFirstNNEntryComparator());
-        // Dummy objects
+
+        // Initialize with dummy objects having maximum cost
         for (int i = 0; i < topk; i++) {
-            //currentBestObjects.add(new AggregateSKNNQuery.Result(-1, new Cost(0, 0, Double.MAX_VALUE), null));
-            currentBestObjects.add(new AggregateSKNNQuery.Result(-1, new Cost(0, 0, Double.MAX_VALUE), null));
+            candidateResults.add(new AggregateSKNNQuery.Result(-1, new Cost(0, 0, Double.MAX_VALUE), null));
         }
-        double costBound = Double.MAX_VALUE;
 
-        while (list.size() != 0) {
-            NNEntry first = list.poll();
-            if (first.cost.getCombinedCost() > costBound)
+        // Threshold for pruning - initially set to maximum
+        double pruningThreshold = Double.MAX_VALUE;
+
+        while (!searchQueue.isEmpty()) {
+            NNEntry currentEntry = searchQueue.poll();
+
+            // Early pruning: skip if cost exceeds current kth best result
+            if (currentEntry.cost.getCombinedCost() > pruningThreshold) {
                 continue;
+            }
 
-            RtreeEntry rTreeEntry = (RtreeEntry) first.entry;
-            BaseNode n = readNode(rTreeEntry.getIdentifier());
-
+            RtreeEntry rTreeEntry = (RtreeEntry) currentEntry.entry;
+            BaseNode currentNode = readNode(rTreeEntry.getIdentifier());
             numOfVisitedNodes++;
 
-            HashMap<Integer, List<Cost>> costs = calculateQueryCosts(invertedFile, sgnnkQuery.queries, n);
+            // Calculate costs for all queries against all children of current node
+            HashMap<Integer, List<Cost>> childCosts = calculateQueryCosts(invertedFile, sgnnkQuery.queries, currentNode);
 
-            // Individual query costs are calculated, now calculate aggregate query cost
-            for (int child = 0; child < n.getChildrenCount(); child++) {
-                final List<Cost> queryCosts = costs.get(child);
+            // Process each child node
+            for (int childIndex = 0; childIndex < currentNode.getChildrenCount(); childIndex++) {
+                List<Cost> queryCostsForChild = childCosts.get(childIndex);
 
-                List<Integer> minimumCostQueryIndices = new ArrayList<>();
-                for (int queryIndex = 0; queryIndex < queryCosts.size(); queryIndex++) {
-                    minimumCostQueryIndices.add(queryIndex);
+                // Find indices of queries sorted by cost (lowest cost first)
+                List<Integer> sortedQueryIndices = new ArrayList<>(queryCostsForChild.size());
+                for (int i = 0; i < queryCostsForChild.size(); i++) {
+                    sortedQueryIndices.add(i);
                 }
-                // Sort query indices according to increasing order of query cost
-                minimumCostQueryIndices.sort(Comparator.comparingDouble(i -> queryCosts.get(i).getCombinedCost()));
+                sortedQueryIndices.sort(Comparator.comparingDouble(i -> queryCostsForChild.get(i).getCombinedCost()));
 
-//                minimumCostQueryIndices.sort((i1, i2) -> {
-//                    if (queryCosts.get(i1).totalCost < queryCosts.get(i2).totalCost) return -1;
-//                    else if (queryCosts.get(i1).totalCost > queryCosts.get(i2).totalCost) return 1;
-//                    return 0;
-//                });
+                // Select the subgroup of queries with lowest costs
+                List<Cost> selectedQueryCosts = new ArrayList<>(sgnnkQuery.subGroupSize);
+                List<Integer> selectedQueryIds = new ArrayList<>(sgnnkQuery.subGroupSize);
+                List<Double> selectedQueryWeights = new ArrayList<>(sgnnkQuery.subGroupSize);
 
-                // Now choose first m queries with lowest cost
-                List<Cost> minimumQueryCosts = new ArrayList<>();
-                List<Integer> minimumCostQueryIds = new ArrayList<>();
                 for (int i = 0; i < sgnnkQuery.subGroupSize; i++) {
-                    int queryIndex = minimumCostQueryIndices.get(i);
-                    minimumQueryCosts.add(queryCosts.get(queryIndex));
-                    minimumCostQueryIds.add(sgnnkQuery.queries.get(queryIndex).id);
+                    int queryIndex = sortedQueryIndices.get(i);
+                    selectedQueryCosts.add(queryCostsForChild.get(queryIndex));
+                    selectedQueryIds.add(sgnnkQuery.queries.get(queryIndex).id);
+                    selectedQueryWeights.add(sgnnkQuery.queries.get(queryIndex).weight);
                 }
 
-                minimumQueryCosts = minimumQueryCosts.subList(0, sgnnkQuery.subGroupSize);
-                minimumCostQueryIndices = minimumCostQueryIndices.subList(0, sgnnkQuery.subGroupSize);
-                List<Double> minimumQueryWeights = new ArrayList<>();
-                for (Integer queryIndex : minimumCostQueryIndices) {
-                    minimumQueryWeights.add(sgnnkQuery.queries.get(queryIndex).weight);
+                // Calculate aggregate cost for the selected subgroup
+                Cost aggregateCost = sgnnkQuery.aggregator.getAggregateValue(selectedQueryCosts, selectedQueryWeights);
+                int childId = currentNode.getChildIdentifier(childIndex);
+
+                if (currentNode.getLevel() == 0) {  // Leaf node - data entry
+                    // Add to candidate results and remove worst entry
+                    candidateResults.add(new AggregateSKNNQuery.Result(childId, aggregateCost, selectedQueryIds));
+                    candidateResults.poll();
+                    assert candidateResults.peek() != null;
+                    pruningThreshold = candidateResults.peek().aggregateCost.getCombinedCost();
+                } else {  // Non-leaf node - add to search queue for further processing
+                    searchQueue.addFirst(new NNEntry(new RtreeEntry(childId, false), selectedQueryIds, aggregateCost));
                 }
-
-                Cost aggregateCost = sgnnkQuery.aggregator.getAggregateValue(minimumQueryCosts, minimumQueryWeights);
-                int childId = n.getChildIdentifier(child);
-
-                if (n.getLevel() == 0) {
-                    currentBestObjects.add(new AggregateSKNNQuery.Result(childId, aggregateCost, minimumCostQueryIds));
-                    currentBestObjects.poll();
-                    assert currentBestObjects.peek() != null;
-                    costBound = currentBestObjects.peek().aggregateCost.getCombinedCost();
-                } else {
-                    rTreeEntry = new RtreeEntry(childId, false);
-                    list.addFirst(new NNEntry(rTreeEntry, minimumCostQueryIds, aggregateCost));
-                }
-
             }
         }
 
-        List<AggregateSKNNQuery.Result> results = new ArrayList<>(currentBestObjects);
-        Collections.sort(results);
+        // Convert results to list and sort by ascending cost (best first)
+        List<AggregateSKNNQuery.Result> finalResults = new ArrayList<>(candidateResults);
+        Collections.sort(finalResults);
 
-        return results;
+        return finalResults;
     }
 
 
     /**
-     * @return A list of objects with size at most k,
-     * where objects are sorted according to the decreasing value of their costs.
-     */
-//    @Override
-//    public List<AggregateSKNNQuery.Result> gnnk(IDocumentIndex invertedFile, AggregateSKNNQuery gnnkQuery, int topk) {
-//        PriorityQueue<NNEntryExtended> queue = new PriorityQueue<>();
-//        NNEntryExtended root = new NNEntryExtended(new RtreeEntry(rootID, false), new Cost(0, 0, 0));
-//        queue.add(root);
-//
-//        List<AggregateSKNNQuery.Result> results = new ArrayList<>();
-//
-//        while (!queue.isEmpty() && results.size() < topk) {
-//            NNEntryExtended first = queue.poll();
-//            RtreeEntry rTreeEntry = (RtreeEntry) first.entry;
-//
-//            if (rTreeEntry.isLeafEntry) {
-//                //results.add(new AggregateSKNNQuery.Result(first.entry.getIdentifier(), first.cost));
-//                results.add(new AggregateSKNNQuery.Result(first.entry.getIdentifier(), first.cost, first.queryIndices)); // TODO FIX NOT RETURNING QUERY INDICES
-//            } else {
-//                BaseNode n = readNode(rTreeEntry.getIdentifier());
-//
-//                numOfVisitedNodes++;
-//
-//                HashMap<Integer, List<Cost>> costs = calculateQueryCosts(invertedFile, gnnkQuery.queries, n);
-//                //logger.info("Query costs calculation: {}  ns", StatisticsLogic.getElapsedTimeNanos());
-//
-//                // Individual query costs are calculated, now calculate aggregate query cost
-//                for (int child = 0; child < n.getChildrenCount(); child++) {
-//                    List<Cost> queryCosts = costs.get(child);
-//                    Cost aggregateCost = gnnkQuery.aggregator.getAggregateValue(queryCosts, gnnkQuery.getWeights());
-//
-//                    // Collect the indices for all queries
-//                    List<Integer> queryIndices = new ArrayList<>();
-//                    for (int i = 0; i < gnnkQuery.queries.size(); i++) {
-//                        queryIndices.add(gnnkQuery.queries.get(i).id);
-//                    }
-//
-//                    //log.debug("Node Type: {}, Level: {}", n.type, n.level);
-//                    if (n.getLevel() == 0) {
-//                        rTreeEntry = new RtreeEntry(n.getChildIdentifier(child), true);
-//                    } else {
-//                        rTreeEntry = new RtreeEntry(n.getChildIdentifier(child), false);
-//                    }
-//
-//                    //queue.add(new NNEntryExtended(rTreeEntry, aggregateCost));
-//                    queue.add(new NNEntryExtended(rTreeEntry, queryIndices, aggregateCost));
-//                }
-//            }
-//        }
-//
-//
-//        Collections.sort(results);
-//        return results;
-//    }
-
-
+      * Performs a Group Nearest Neighbor with Keywords (GNNK) query using an efficient best-first traversal approach.
+      * This algorithm finds the top-k objects that minimize the aggregate distance to a group of queries,
+      * considering both spatial proximity and textual relevance simultaneously.
+      *
+      * <p>Key features of this implementation:
+      * <ul>
+      *   <li>Uses a min-heap priority queue to efficiently traverse the tree in best-first order</li>
+      *   <li>Computes aggregate costs across all queries for each node/object</li>
+      *   <li>Applies early termination when enough results have been found</li>
+      *   <li>Preserves query identifiers for each result to enable traceability</li>
+      * </ul>
+      *
+      * <p>This approach is more efficient than the baseline implementation ({@link #gnnkBaseline})
+      * as it properly maintains the search frontier and avoids unnecessary node visits.
+      *
+      * @param invertedFile Document index used for textual relevance calculation
+      * @param gnnkQuery Query object containing multiple sub-queries, their weights, and aggregation method
+      * @param topk Number of results to return (k value)
+      * @return List of results sorted by ascending aggregate cost (best matches first)
+      * @see AggregateSKNNQuery
+      * @see NNEntry
+      */
     @Override
     public List<AggregateSKNNQuery.Result> gnnk(IDocumentIndex invertedFile, AggregateSKNNQuery gnnkQuery, int topk) {
+        // Use a min-heap priority queue for best-first traversal
         PriorityQueue<NNEntry> queue = new PriorityQueue<>();
+        List<AggregateSKNNQuery.Result> results = new ArrayList<>();
 
-        // Pre-calculate the list of all query IDs to avoid repeated creation.
+        // Pre-calculate query IDs once for reuse throughout the tree traversal
         List<Integer> allQueryIds = null;
         if (gnnkQuery.queries != null && !gnnkQuery.queries.isEmpty()) {
             allQueryIds = new ArrayList<>(gnnkQuery.queries.size());
@@ -337,406 +319,538 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
             }
         }
 
-        // The root RtreeEntry is marked as not a leaf, so it will enter the 'else' block.
-        // Its children will receive the 'allQueryIds' list.
-        NNEntry root = new NNEntry(new RtreeEntry(rootID, false), new Cost(0, 0, 0));
-        queue.add(root);
+        // Initialize search with root node
+        queue.add(new NNEntry(new RtreeEntry(rootID, false), new Cost(0, 0, 0)));
 
-        List<AggregateSKNNQuery.Result> results = new ArrayList<>();
-
+        // Process nodes in best-first order until we have enough results or queue is empty
         while (!queue.isEmpty() && results.size() < topk) {
-            NNEntry first = queue.poll();
-            RtreeEntry rTreeEntry = (RtreeEntry) first.entry;
+            NNEntry currentEntry = queue.poll();
+            RtreeEntry rTreeEntry = (RtreeEntry) currentEntry.entry;
 
             if (rTreeEntry.isLeafEntry) {
-                // 'first.queryIndices' will be the 'allQueryIds' list passed down from its parent.
-                results.add(new AggregateSKNNQuery.Result(first.entry.getIdentifier(), first.cost, first.queryIndices));
+                // We've reached a data object - add it to results
+                results.add(new AggregateSKNNQuery.Result(
+                    currentEntry.entry.getIdentifier(),
+                    currentEntry.cost,
+                    currentEntry.queryIndices
+                ));
             } else {
-                BaseNode n = readNode(rTreeEntry.getIdentifier());
+                // We're at an internal node - process its children
+                BaseNode node = readNode(rTreeEntry.getIdentifier());
                 numOfVisitedNodes++;
-                HashMap<Integer, List<Cost>> costs = calculateQueryCosts(invertedFile, gnnkQuery.queries, n);
 
-                for (int child = 0; child < n.getChildrenCount(); child++) {
-                    List<Cost> queryCosts = costs.get(child);
+                // Calculate costs for all queries against all children
+                HashMap<Integer, List<Cost>> childCosts = calculateQueryCosts(invertedFile, gnnkQuery.queries, node);
+
+                // Enqueue each child with its aggregate cost
+                for (int childIndex = 0; childIndex < node.getChildrenCount(); childIndex++) {
+                    // Get query costs for this child and calculate aggregate cost
+                    List<Cost> queryCosts = childCosts.get(childIndex);
                     Cost aggregateCost = gnnkQuery.aggregator.getAggregateValue(queryCosts, gnnkQuery.getWeights());
 
-                    RtreeEntry childRtreeEntry;
-                    if (n.getLevel() == 0) { // Children of this node are data entries (leaves)
-                        childRtreeEntry = new RtreeEntry(n.getChildIdentifier(child), true);
-                    } else { // Children are further index nodes
-                        childRtreeEntry = new RtreeEntry(n.getChildIdentifier(child), false);
-                    }
+                    // Determine if this child is a leaf entry
+                    boolean isLeafEntry = node.getLevel() == 0;
+                    int childId = node.getChildIdentifier(childIndex);
 
-                    // Use the pre-calculated 'allQueryIds' list instance.
-                    queue.add(new NNEntry(childRtreeEntry, allQueryIds, aggregateCost));
+                    // Create entry and add to queue
+                    RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
+                    queue.add(new NNEntry(childEntry, allQueryIds, aggregateCost));
                 }
             }
         }
 
+        // Return results sorted by cost (best matches first)
         Collections.sort(results);
         return results;
     }
 
+
     /**
-     * @return A list of objects with size at most k,
-     * where objects are sorted according to the decreasing value of their costs.
+     * Performs a Subgroup Nearest Neighbor with Keywords (SGNNK) query using a best-first traversal approach.
+     * This algorithm finds top-k objects that minimize the aggregate distance to a selected subgroup of queries,
+     * considering both spatial proximity and textual relevance.
+     *
+     * <p>The implementation:
+     * <ul>
+     *   <li>Uses a priority queue to traverse the tree in best-first order</li>
+     *   <li>For each node, selects the subgroup of queries with lowest costs</li>
+     *   <li>Maintains the aggregate cost for each potential result</li>
+     *   <li>Returns results sorted by ascending aggregate cost (best matches first)</li>
+     * </ul>
+     *
+     * @param invertedFile Document index used for textual relevance calculation
+     * @param sgnnkQuery Query object containing multiple sub-queries, aggregation method, and subgroup size
+     * @param topk Number of results to return
+     * @return List of results sorted by ascending aggregate cost (best matches first)
+     * @see AggregateSKNNQuery.Result
      */
     @Override
     public List<AggregateSKNNQuery.Result> sgnnk(IDocumentIndex invertedFile, AggregateSKNNQuery sgnnkQuery, int topk) {
+        // Min-heap priority queue for best-first traversal
         PriorityQueue<NNEntry> queue = new PriorityQueue<>();
-        NNEntry root = new NNEntry(new RtreeEntry(rootID, false), new Cost(0, 0, 0));
-        queue.add(root);
+        queue.add(new NNEntry(new RtreeEntry(rootID, false), new Cost(0, 0, 0)));
 
         List<AggregateSKNNQuery.Result> results = new ArrayList<>();
 
-        while (queue.size() != 0 && results.size() < topk) {
-            NNEntry first = queue.poll();
-            RtreeEntry rTreeEntry = (RtreeEntry) first.entry;
+        while (!queue.isEmpty() && results.size() < topk) {
+            NNEntry currentEntry = queue.poll();
+            RtreeEntry rTreeEntry = (RtreeEntry) currentEntry.entry;
 
             if (rTreeEntry.isLeafEntry) {
-                results.add(new AggregateSKNNQuery.Result(first.entry.getIdentifier(), first.cost, first.queryIndices));
+                // We've found a leaf entry - add it to results
+                results.add(new AggregateSKNNQuery.Result(
+                    currentEntry.entry.getIdentifier(),
+                    currentEntry.cost,
+                    currentEntry.queryIndices
+                ));
             } else {
-                BaseNode n = readNode(rTreeEntry.getIdentifier());
+                // Process internal node
+                BaseNode node = readNode(rTreeEntry.getIdentifier());
                 numOfVisitedNodes++;
 
-//				if (!levelVsVisitedNodes.containsKey(n.level))
-//					levelVsVisitedNodes.put(n.level, new ArrayList<AggregateQuery.Result>());
-//				levelVsVisitedNodes.get(n.level).add(new AggregateQuery.Result(n.identifier, first.cost));
+                // Get costs for all queries against all children
+                HashMap<Integer, List<Cost>> childCosts = calculateQueryCosts(invertedFile, sgnnkQuery.queries, node);
 
-                HashMap<Integer, List<Cost>> costs = calculateQueryCosts(invertedFile, sgnnkQuery.queries, n);
+                // Process each child
+                for (int childIndex = 0; childIndex < node.getChildrenCount(); childIndex++) {
+                    List<Cost> queryCosts = childCosts.get(childIndex);
 
-                // Individual query costs are calculated, now calculate aggregate query cost
-                for (int child = 0; child < n.getChildrenCount(); child++) {
-                    final List<Cost> queryCosts = costs.get(child);
-
-                    List<Integer> minimumCostQueryIndices = new ArrayList<>();
-                    for (int queryIndex = 0; queryIndex < queryCosts.size(); queryIndex++) {
-                        minimumCostQueryIndices.add(queryIndex);
+                    // Create list of query indices and sort by increasing cost
+                    List<Integer> queryIndices = new ArrayList<>(queryCosts.size());
+                    for (int i = 0; i < queryCosts.size(); i++) {
+                        queryIndices.add(i);
                     }
-                    // Sort query indices according to increasing order of query cost
-                    minimumCostQueryIndices.sort(Comparator.comparingDouble(i -> queryCosts.get(i).getCombinedCost()));
-//                    Collections.sort(minimumCostQueryIndices, (i1, i2) -> {
-//                        if (queryCosts.get(i1).totalCost < queryCosts.get(i2).totalCost) return -1;
-//                        else if (queryCosts.get(i1).totalCost > queryCosts.get(i2).totalCost) return 1;
-//                        return 0;
-//                    });
+                    queryIndices.sort(Comparator.comparingDouble(i -> queryCosts.get(i).getCombinedCost()));
 
-                    // Now choose first m queries with lowest cost
-                    List<Cost> minimumQueryCosts = new ArrayList<>();
-                    List<Integer> minimumCostQueryIds = new ArrayList<>();
-                    for (int i = 0; i < sgnnkQuery.subGroupSize; i++) {
-                        Integer queryIndex = minimumCostQueryIndices.get(i);
-                        minimumQueryCosts.add(queryCosts.get(queryIndex));
-                        minimumCostQueryIds.add(sgnnkQuery.queries.get(queryIndex).id);
+                    // Select subgroup of m queries with lowest costs
+                    int subGroupSize = sgnnkQuery.subGroupSize;
+                    List<Cost> selectedCosts = new ArrayList<>(subGroupSize);
+                    List<Integer> selectedQueryIds = new ArrayList<>(subGroupSize);
+                    List<Double> selectedWeights = new ArrayList<>(subGroupSize);
+
+                    for (int i = 0; i < subGroupSize; i++) {
+                        int queryIndex = queryIndices.get(i);
+                        selectedCosts.add(queryCosts.get(queryIndex));
+                        selectedQueryIds.add(sgnnkQuery.queries.get(queryIndex).id);
+                        selectedWeights.add(sgnnkQuery.queries.get(queryIndex).weight);
                     }
 
-                    minimumQueryCosts = minimumQueryCosts.subList(0, sgnnkQuery.subGroupSize);
-                    minimumCostQueryIndices = minimumCostQueryIndices.subList(0, sgnnkQuery.subGroupSize);
+                    // Calculate aggregate cost for this subgroup
+                    Cost aggregateCost = sgnnkQuery.aggregator.getAggregateValue(selectedCosts, selectedWeights);
 
-                    List<Double> minimumQueryWeights = new ArrayList<>();
-                    for (Integer queryIndex : minimumCostQueryIndices) {
-                        minimumQueryWeights.add(sgnnkQuery.queries.get(queryIndex).weight);
-                    }
+                    // Create entry for child node
+                    boolean isLeafEntry = node.getLevel() == 0;
+                    int childId = node.getChildIdentifier(childIndex);
+                    RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
 
-                    Cost aggregateCost = sgnnkQuery.aggregator.getAggregateValue(minimumQueryCosts, minimumQueryWeights);
-
-                    if (n.getLevel() == 0) {
-                        rTreeEntry = new RtreeEntry(n.getChildIdentifier(child), true);
-                    } else {
-                        rTreeEntry = new RtreeEntry(n.getChildIdentifier(child), false);
-                    }
-
-                    NNEntry entry = new NNEntry(rTreeEntry, minimumCostQueryIds, aggregateCost);
-//					System.out.println(entry);
-                    queue.add(entry);
+                    // Add to queue for further processing
+                    queue.add(new NNEntry(childEntry, selectedQueryIds, aggregateCost));
                 }
             }
         }
 
+        // Sort results by increasing cost (best first)
         Collections.sort(results);
         return results;
     }
+
 
     /**
-     * @return A list of objects with size at most k,
-     * where objects are sorted according to the decreasing value of their costs.
+     * Performs an extended Subgroup Nearest Neighbor with Keywords (SGNNK) query that finds top-k objects
+     * for all possible subgroup sizes between the specified minimum and maximum.
+     *
+     * <p>This extended implementation:
+     * <ul>
+     *   <li>Computes results for all subgroup sizes from subGroupSize to groupSize in one traversal</li>
+     *   <li>Uses a best-first traversal strategy to minimize node accesses</li>
+     *   <li>Applies aggressive pruning based on the worst result in each subgroup size's result set</li>
+     *   <li>Returns a map of results organized by subgroup size</li>
+     * </ul>
+     *
+     * @param invertedFile Document index used for textual relevance calculation
+     * @param sgnnkQuery Query object containing multiple sub-queries, aggregation method, and subgroup parameters
+     * @param topk Number of results to return for each subgroup size
+     * @return Map where:
+     *         - Key: Subgroup size (from sgnnkQuery.subGroupSize to sgnnkQuery.groupSize)
+     *         - Value: List of results for that subgroup size, sorted by ascending aggregate cost (best first)
      */
     @Override
-    public Map<Integer, List<AggregateSKNNQuery.Result>> sgnnkExtended(IDocumentIndex invertedFile, AggregateSKNNQuery sgnnkQuery, int topk) {
-        PriorityQueue<NNEntry> queue = new PriorityQueue<>();
-        NNEntry root = new NNEntry(new RtreeEntry(rootID, false), new Cost(0, 0, 0), null);
-        queue.add(root);
+    public Map<Integer, List<AggregateSKNNQuery.Result>> sgnnkExtended(IDocumentIndex invertedFile,
+                                                                      AggregateSKNNQuery sgnnkQuery,
+                                                                      int topk) {
+        // Initialize priority queue for tree traversal
+        PriorityQueue<NNEntry> searchQueue = new PriorityQueue<>();
+        NNEntry rootEntry = new NNEntry(new RtreeEntry(rootID, false), new Cost(0, 0, 0), null);
+        searchQueue.add(rootEntry);
 
-        Map<Integer, PriorityQueue<AggregateSKNNQuery.Result>> topResults = new HashMap<>();
-        for (int i = sgnnkQuery.subGroupSize; i <= sgnnkQuery.groupSize; i++) {
-            PriorityQueue<AggregateSKNNQuery.Result> bestResults = new PriorityQueue<>(topk, new WorstFirstNNEntryComparator());
-            for (int j = 0; j < topk; j++) {
-                bestResults.add(new AggregateSKNNQuery.Result(-1, new Cost(0, 0, Double.MAX_VALUE), null));
+        // Create result containers for each subgroup size
+        Map<Integer, PriorityQueue<AggregateSKNNQuery.Result>> subgroupResults = new HashMap<>();
+        for (int subgroupSize = sgnnkQuery.subGroupSize; subgroupSize <= sgnnkQuery.groupSize; subgroupSize++) {
+            // Use worst-first comparator to easily discard worst result when queue is full
+            PriorityQueue<AggregateSKNNQuery.Result> candidateResults =
+                    new PriorityQueue<>(topk, new WorstFirstNNEntryComparator());
+
+            // Initialize with placeholder results having maximum cost
+            for (int i = 0; i < topk; i++) {
+                candidateResults.add(new AggregateSKNNQuery.Result(-1, new Cost(0, 0, Double.MAX_VALUE), null));
             }
-            topResults.put(i, bestResults);
+            subgroupResults.put(subgroupSize, candidateResults);
         }
 
-        while (!queue.isEmpty()) {
-            NNEntry first = queue.poll();
-            RtreeEntry rTreeEntry = (RtreeEntry) first.entry;
+        while (!searchQueue.isEmpty()) {
+            NNEntry currentEntry = searchQueue.poll();
+            RtreeEntry rTreeEntry = (RtreeEntry) currentEntry.entry;
 
-            // For root, querycosts will be null
-            if (first.queryComponentCosts != null) {
-                boolean pruneNode = true;
-                for (int i = 0; i < first.queryComponentCosts.size(); i++) {
-                    double prunningBound = topResults.get(i + sgnnkQuery.subGroupSize).peek().aggregateCost.getCombinedCost();
-//					System.out.println(prunningBound);
-                    if (first.queryComponentCosts.get(i).getCombinedCost() < prunningBound)
-                        pruneNode = false;
+            // Apply early pruning (except for root node)
+            if (currentEntry.queryComponentCosts != null) {
+                boolean shouldPruneNode = true;
+                // Check if this node could improve any subgroup's results
+                for (int i = 0; i < currentEntry.queryComponentCosts.size(); i++) {
+                    int subgroupSize = i + sgnnkQuery.subGroupSize;
+                    double pruningThreshold = subgroupResults.get(subgroupSize).peek().aggregateCost.getCombinedCost();
+
+                    if (currentEntry.queryComponentCosts.get(i).getCombinedCost() < pruningThreshold) {
+                        shouldPruneNode = false;
+                        break;
+                    }
                 }
-                if (pruneNode) continue;
+                if (shouldPruneNode) continue;
             }
 
-            BaseNode n = readNode(rTreeEntry.getIdentifier());
-
+            // Read node data
+            BaseNode currentNode = readNode(rTreeEntry.getIdentifier());
             numOfVisitedNodes++;
 
-            HashMap<Integer, List<Cost>> costs = calculateQueryCosts(invertedFile, sgnnkQuery.queries, n);
+            // Calculate costs for all queries against all children
+            HashMap<Integer, List<Cost>> childCosts = calculateQueryCosts(invertedFile, sgnnkQuery.queries, currentNode);
 
-            // Individual query costs are calculated, now calculate aggregate query cost
-            for (int child = 0; child < n.getChildrenCount(); child++) {
-                final List<Cost> queryCosts = costs.get(child);
+            // Process each child of the current node
+            for (int childIndex = 0; childIndex < currentNode.getChildrenCount(); childIndex++) {
+                List<Cost> queryCosts = childCosts.get(childIndex);
 
-                List<Integer> minimumCostQueryIndices = new ArrayList<>();
+                // Create list of query indices and sort by increasing cost
+                List<Integer> sortedQueryIndices = new ArrayList<>(queryCosts.size());
                 for (int queryIndex = 0; queryIndex < queryCosts.size(); queryIndex++) {
-                    minimumCostQueryIndices.add(queryIndex);
+                    sortedQueryIndices.add(queryIndex);
                 }
-                // Sort query indices according to increasing order of query cost
-                minimumCostQueryIndices.sort(Comparator.comparingDouble(i -> queryCosts.get(i).getCombinedCost()));
-//                Collections.sort(minimumCostQueryIndices, (i1, i2) -> {
-//                    if (queryCosts.get(i1).totalCost < queryCosts.get(i2).totalCost) return -1;
-//                    else if (queryCosts.get(i1).totalCost > queryCosts.get(i2).totalCost) return 1;
-//                    return 0;
-//                });
+                sortedQueryIndices.sort(Comparator.comparingDouble(i -> queryCosts.get(i).getCombinedCost()));
 
-                // Now choose first m queries with lowest cost
-                List<Cost> minimumQueryCosts = new ArrayList<>();
-                List<Integer> minimumCostQueryIds = new ArrayList<>();
+                // Select the group of queries with lowest costs
+                List<Cost> selectedQueryCosts = new ArrayList<>(sgnnkQuery.groupSize);
+                List<Integer> selectedQueryIds = new ArrayList<>(sgnnkQuery.groupSize);
+
                 for (int i = 0; i < sgnnkQuery.groupSize; i++) {
-                    Integer queryIndex = minimumCostQueryIndices.get(i);
-                    minimumQueryCosts.add(queryCosts.get(queryIndex));
-                    minimumCostQueryIds.add(sgnnkQuery.queries.get(queryIndex).id);
+                    int queryIndex = sortedQueryIndices.get(i);
+                    selectedQueryCosts.add(queryCosts.get(queryIndex));
+                    selectedQueryIds.add(sgnnkQuery.queries.get(queryIndex).id);
                 }
 
+                // Initialize aggregator and accumulate first (subGroupSize-1) queries
                 sgnnkQuery.aggregator.initializeAccumulator();
                 for (int i = 0; i < sgnnkQuery.subGroupSize - 1; i++) {
-                    int queryIndex = minimumCostQueryIndices.get(i);
-                    sgnnkQuery.aggregator.accumulate(minimumQueryCosts.get(i),
+                    int queryIndex = sortedQueryIndices.get(i);
+                    sgnnkQuery.aggregator.accumulate(selectedQueryCosts.get(i),
                             sgnnkQuery.queries.get(queryIndex).weight);
                 }
 
-                Cost minQueryCost = null;
-                boolean prune = true;
-                List<Cost> aggregateQueryCosts = new ArrayList<>();
+                // Track variables for node traversal decisions
+                Cost highestSubgroupCost = null;
+                boolean shouldPrune = true;
+                List<Cost> allSubgroupCosts = new ArrayList<>();
 
+                // Process each possible subgroup size
                 for (int i = sgnnkQuery.subGroupSize - 1; i < sgnnkQuery.groupSize; i++) {
-                    int queryIndex = minimumCostQueryIndices.get(i);
-                    sgnnkQuery.aggregator.accumulate(minimumQueryCosts.get(i),
+                    // Add one more query to the aggregation
+                    int queryIndex = sortedQueryIndices.get(i);
+                    sgnnkQuery.aggregator.accumulate(selectedQueryCosts.get(i),
                             sgnnkQuery.queries.get(queryIndex).weight);
-                    Cost queryCost = sgnnkQuery.aggregator.getAccumulatedValue();
-                    aggregateQueryCosts.add(queryCost);
 
-                    PriorityQueue<AggregateSKNNQuery.Result> bestResults = topResults.get(i + 1);
-                    List<Integer> queryIds = minimumCostQueryIds.subList(0, i + 1);
-                    assert bestResults.peek() != null;
-                    if (queryCost.getCombinedCost() < bestResults.peek().aggregateCost.getCombinedCost()) {
-                        prune = false;
-                        if (n.getLevel() == 0) {
-                            bestResults.add(new AggregateSKNNQuery.Result(n.getChildIdentifier(child), queryCost, queryIds));
-                            bestResults.poll();
+                    // Get the current subgroup's aggregate cost
+                    Cost aggregateCost = sgnnkQuery.aggregator.getAccumulatedValue();
+                    allSubgroupCosts.add(aggregateCost);
+
+                    // Get the current subgroup size and its results queue
+                    int subgroupSize = i + 1;
+                    PriorityQueue<AggregateSKNNQuery.Result> subgroupQueue = subgroupResults.get(subgroupSize);
+                    List<Integer> subgroupQueryIds = selectedQueryIds.subList(0, subgroupSize);
+
+                    // Check if this result improves the current top-k
+                    assert subgroupQueue.peek() != null;
+                    if (aggregateCost.getCombinedCost() < subgroupQueue.peek().aggregateCost.getCombinedCost()) {
+                        shouldPrune = false;
+
+                        // If at leaf level, add the POI to results
+                        if (currentNode.getLevel() == 0) {
+                            int childId = currentNode.getChildIdentifier(childIndex);
+                            subgroupQueue.add(new AggregateSKNNQuery.Result(childId, aggregateCost, subgroupQueryIds));
+                            subgroupQueue.poll(); // Remove worst result
                         }
 
-                        if (minQueryCost == null || minQueryCost.getCombinedCost() < queryCost.getCombinedCost()) {
-                            minQueryCost = queryCost;
+                        // Track the highest cost among all subgroups for this child
+                        if (highestSubgroupCost == null ||
+                            highestSubgroupCost.getCombinedCost() < aggregateCost.getCombinedCost()) {
+                            highestSubgroupCost = aggregateCost;
                         }
                     }
                 }
 
-                if (n.getLevel() > 0 && !prune) {
-                    rTreeEntry = new RtreeEntry(n.getChildIdentifier(child), false);
-                    queue.add(new NNEntry(rTreeEntry, minQueryCost, aggregateQueryCosts));
+                // For non-leaf nodes that could improve results, add to search queue
+                if (currentNode.getLevel() > 0 && !shouldPrune) {
+                    int childId = currentNode.getChildIdentifier(childIndex);
+                    RtreeEntry childEntry = new RtreeEntry(childId, false);
+                    searchQueue.add(new NNEntry(childEntry, highestSubgroupCost, allSubgroupCosts));
                 }
             }
         }
 
-        Map<Integer, List<AggregateSKNNQuery.Result>> results = new HashMap<>();
-        for (Integer subgroupSize : topResults.keySet()) {
-            List<AggregateSKNNQuery.Result> result = new ArrayList<>(topResults.get(subgroupSize));
-            Collections.sort(result);
-            results.put(subgroupSize, result);
+        // Convert priority queues to sorted result lists
+        Map<Integer, List<AggregateSKNNQuery.Result>> finalResults = new HashMap<>();
+        for (Integer subgroupSize : subgroupResults.keySet()) {
+            List<AggregateSKNNQuery.Result> sortedResults = new ArrayList<>(subgroupResults.get(subgroupSize));
+            Collections.sort(sortedResults); // Sort by ascending cost (best first)
+            finalResults.put(subgroupSize, sortedResults);
         }
-        return results;
+
+        return finalResults;
     }
 
 
+    //==========================================================================================
+    //================================== Boolean Range and KNN Queries =========================
+    //==========================================================================================
+
+
+    /**
+     * Performs a Boolean Range Query (BRQ) using a best-first traversal approach.
+     * This algorithm finds all objects that match a set of keywords within a specified spatial radius.
+     *
+     * <p>The implementation uses a priority queue to traverse the R-tree in best-first order,
+     * ensuring efficient access to relevant nodes while applying keyword filters at each step.
+     *
+     * @param invertedFile Document index used for keyword filtering
+     * @param query SKNNQuery object containing keywords and spatial location
+     * @param radius Search radius for spatial proximity
+     * @return List of results sorted by ascending distance, where each result contains an object ID and its distance
+     */
     @Override
     public List<SKNNQuery.Result> booleanRangeQuery(IDocumentIndex invertedFile, SKNNQuery query, float radius) {
-        PriorityQueue<NNEntry> queue = new PriorityQueue<>(new NNEntryComparatorMinDistance());
-        RtreeEntry rtreeEntry = new RtreeEntry(rootID, false);
-        queue.add(new NNEntry(rtreeEntry, 0.0));
+        // Initialize priority queue for best-first traversal based on minimum distance
+        PriorityQueue<NNEntry> searchQueue = new PriorityQueue<>(new NNEntryComparatorMinDistance());
+        // Start search from root node
+        searchQueue.add(new NNEntry(new RtreeEntry(rootID, false), 0.0));
 
         List<SKNNQuery.Result> results = new ArrayList<>();
 
-        while (!queue.isEmpty()) {
-            NNEntry first = queue.poll();
-            rtreeEntry = (RtreeEntry) first.entry;
+        while (!searchQueue.isEmpty()) {
+            NNEntry currentEntry = searchQueue.poll();
+            RtreeEntry currentRtreeEntry = (RtreeEntry) currentEntry.entry;
 
+            if (currentRtreeEntry.isLeafEntry) {
+                // This is a data entry (POI)
+                // Skip if distance exceeds search radius
+                if (radius < currentEntry.getSpatialCost()) {
+                    break; // All remaining entries will be farther away
+                }
 
-            if(rtreeEntry.isLeafEntry) {
-                if(radius < first.getSpatialCost())
-                    break;
-                results.add(new SKNNQuery.Result(first.entry.getIdentifier(), first.getSpatialCost()));
+                // Add to results with spatial distance
+                results.add(new SKNNQuery.Result(currentEntry.entry.getIdentifier(), currentEntry.getSpatialCost()));
             } else {
-                BaseNode node = readNode(rtreeEntry.getIdentifier());
-
+                // This is an internal node
+                BaseNode node = readNode(currentRtreeEntry.getIdentifier());
                 numOfVisitedNodes++;
-                HashMap<Integer, Integer> filter = invertedFile.booleanFilter(node.getIdentifier(), (ArrayList<Integer>) query.keywords);
 
-                for (int child = 0; child < node.getChildrenCount(); child++) {
-                    Integer var = filter.get(node.getChildIdentifier(child));
+                // Get keyword filter for all children of this node
+                HashMap<Integer, Integer> keywordMatchCounts = invertedFile.booleanFilter(
+                        node.getIdentifier(),
+                        (ArrayList<Integer>) query.keywords
+                );
 
-                    if(var == null) {
-                        continue;
-                    } else {
-                        int hit = var;
-                        if(hit < query.keywords.size())   //TODO Change to !=
-                            continue;
+                // Process each child of the current node
+                for (int childIndex = 0; childIndex < node.getChildrenCount(); childIndex++) {
+                    int childId = node.getChildIdentifier(childIndex);
+
+                    // Check if child matches all keywords
+                    Integer matchCount = keywordMatchCounts.get(childId);
+                    if (matchCount == null || matchCount < query.keywords.size()) {
+                        continue; // Skip nodes that don't contain all keywords
                     }
 
-                    if (node.getLevel() == 0) {
-                        rtreeEntry = new RtreeEntry(node.getChildIdentifier(child), true);
-                    } else {
-                        rtreeEntry = new RtreeEntry(node.getChildIdentifier(child),false);
-                    }
+                    // Create appropriate entry based on node level
+                    boolean isLeafEntry = node.getLevel() == 0;
+                    RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
 
-                    queue.add(new NNEntry(rtreeEntry, node.getChildMBR(child).getMinimumDistance(query.location)));
+                    // Calculate minimum distance to child node and add to queue
+                    double minDistance = node.getChildMBR(childIndex).getMinimumDistance(query.location);
+                    searchQueue.add(new NNEntry(childEntry, minDistance));
                 }
             }
         }
 
+        // Sort results by increasing distance
         Collections.sort(results);
-        logger.debug("Number of BRQ results: Radius = {} - Number: {}", radius, results.size());
+        //logger.debug("Number of BRQ results: Radius = {} - Number: {}", radius, results.size());
         return results;
     }
 
 
+    /**
+     * Performs a Boolean KNN Query (BKQ) to find the top-k spatial objects that contain all query keywords.
+     * This algorithm uses a best-first traversal approach to efficiently retrieve objects based on spatial
+     * proximity while ensuring they satisfy the keyword constraints.
+     *
+     * @param invertedFile Document index used for keyword filtering
+     * @param query SKNNQuery object containing query location and keywords
+     * @param topk Number of results to return
+     * @return List of results sorted by ascending distance
+     */
     @Override
     public List<SKNNQuery.Result> booleanKnnQuery(IDocumentIndex invertedFile, SKNNQuery query, int topk) {
-        //PriorityQueue<NNEntry> queue = new PriorityQueue(100, new NNEntryComparator());
+        // Priority queue for best-first traversal based on minimum distance
         PriorityQueue<NNEntry> queue = new PriorityQueue<>(new NNEntryComparatorMinDistance());
 
-
-        RtreeEntry rtreeEntry = new RtreeEntry(rootID, false);
-        queue.add(new NNEntry(rtreeEntry, 0.0));
-//        int count = 0;
-
+        // Start search from root node
+        queue.add(new NNEntry(new RtreeEntry(rootID, false), 0.0));
         List<SKNNQuery.Result> results = new ArrayList<>();
 
         while (!queue.isEmpty() && results.size() < topk) {
-            NNEntry first = queue.poll();
-            rtreeEntry = (RtreeEntry)first.entry;
+            NNEntry current = queue.poll();
+            RtreeEntry rtreeEntry = (RtreeEntry) current.entry;
 
-            if(rtreeEntry.isLeafEntry) {
-//                count++;
-                results.add(new SKNNQuery.Result(first.entry.getIdentifier(), first.getSpatialCost()));
-
-//                if(count >= topk)
-//                    break;
+            if (rtreeEntry.isLeafEntry) {
+                // This is a data object - add to results
+                results.add(new SKNNQuery.Result(current.entry.getIdentifier(), current.getSpatialCost()));
             } else {
+                // Process internal node
                 BaseNode node = readNode(rtreeEntry.getIdentifier());
-                HashMap<Integer, Integer> filter = invertedFile.booleanFilter(node.getIdentifier(), (ArrayList<Integer>) query.keywords);
-
                 numOfVisitedNodes++;
 
-                for (int child = 0; child < node.getChildrenCount(); child++) {
-                    Integer var = filter.get(node.getChildIdentifier(child));
-                    if(var == null)
-                        continue;
-                    else {
-                        int hit = var;
-                        if(hit < query.keywords.size()) //TODO Test between != and < (changed from <)
-                            continue;
+                // Get keyword filter for all children of this node
+                HashMap<Integer, Integer> filter = invertedFile.booleanFilter(
+                        node.getIdentifier(),
+                        (ArrayList<Integer>) query.keywords
+                );
+
+                // Process each child of the current node
+                for (int childIndex = 0; childIndex < node.getChildrenCount(); childIndex++) {
+                    int childId = node.getChildIdentifier(childIndex);
+
+                    // Check if child contains all keywords
+                    Integer matchCount = filter.get(childId);
+                    if (matchCount == null || matchCount < query.keywords.size()) {
+                        continue; // Skip nodes that don't contain all keywords
                     }
 
-                    if (node.getLevel() == 0) {
-                        rtreeEntry = new RtreeEntry(node.getChildIdentifier(child), true);
-                    } else {
-                        rtreeEntry = new RtreeEntry(node.getChildIdentifier(child),false);
-                    }
+                    // Create appropriate entry based on node level
+                    boolean isLeafEntry = node.getLevel() == 0;
+                    RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
 
-                    queue.add(new NNEntry(rtreeEntry, node.getChildMBR(child).getMinimumDistance(query.location)));
+                    // Calculate minimum distance to child node and add to queue
+                    double minDistance = node.getChildMBR(childIndex).getMinimumDistance(query.location);
+                    queue.add(new NNEntry(childEntry, minDistance));
                 }
             }
         }
 
+        // Sort results by increasing distance
         Collections.sort(results);
         return results;
     }
 
+
+    /**
+     * Performs a Top-k Keyword Nearest Neighbor (Top-k KNN) query to find spatially closest objects
+     * that are also textually relevant to the query keywords.
+     *
+     * <p>This implementation uses a best-first traversal approach where:
+     * <ul>
+     *   <li>Nodes are processed in order of increasing combined cost (spatial + textual)</li>
+     *   <li>Pruning occurs when enough results are found or when minimum distance exceeds current threshold</li>
+     *   <li>Both spatial proximity and textual relevance are considered in the ranking</li>
+     * </ul>
+     *
+     * @param invertedFile Document index used for textual relevance calculation
+     * @param query Query object containing spatial location and keywords
+     * @param topk Number of results to return
+     * @return List of results sorted by ascending combined cost (best matches first)
+     */
     @Override
     public List<SKNNQuery.Result> topkKnnQuery(IDocumentIndex invertedFile, SKNNQuery query, int topk) {
+        // Initialize priority queue for best-first traversal
         PriorityQueue<NNEntry> queue = new PriorityQueue<>(new NNEntryComparatorMinDistance());
-        RtreeEntry rtreeEntry = new RtreeEntry(rootID, false);
-        queue.add(new NNEntry(rtreeEntry, 0.0));
+        // Start search from root node
+        queue.add(new NNEntry(new RtreeEntry(rootID, false), 0.0));
 
-        int count = 0;
-        double knearest = Double.MAX_VALUE;
-
+        // Track results and current distance threshold
         List<SKNNQuery.Result> results = new ArrayList<>();
+        int resultsFound = 0;
+        double distanceThreshold = Double.MAX_VALUE;
 
         while (!queue.isEmpty() && results.size() < topk) {
-            NNEntry first = queue.poll();
-            rtreeEntry = (RtreeEntry) first.entry;
+            NNEntry currentEntry = queue.poll();
+            RtreeEntry rtreeEntry = (RtreeEntry) currentEntry.entry;
 
             numOfVisitedNodes++;
 
             if (rtreeEntry.isLeafEntry) {
-                if (count >= topk || first.getSpatialCost() > knearest) //TODO CHANGED AND FOR OR
+                // This is a data object (POI)
+                // Early termination check - either we have enough results or distance exceeds threshold
+                if (resultsFound >= topk || currentEntry.getSpatialCost() > distanceThreshold) {
                     break;
+                }
 
-                count++;
-                results.add(new SKNNQuery.Result(rtreeEntry.getIdentifier(), first.getIrCost(), first.getSpatialCost()));
-                knearest = first.getSpatialCost();
+                // Add to results and update threshold
+                results.add(new SKNNQuery.Result(
+                    rtreeEntry.getIdentifier(),
+                    currentEntry.getIrCost(),
+                    currentEntry.getSpatialCost()
+                ));
+                resultsFound++;
+                distanceThreshold = currentEntry.getSpatialCost();
             } else {
+                // Process internal node
                 BaseNode node = readNode(rtreeEntry.getIdentifier());
-                HashMap<Integer, Double> filter;
 
-                invertedFile.load(node.getIdentifier()); //Important!!!
+                // Load inverted file for current node
+                invertedFile.load(node.getIdentifier());
 
-                if (numberOfClusters != 0)
-                    filter = invertedFile.rankingSumClusterEnhance(query.keywords, query.keywordWeights);
-                else
-                    filter = invertedFile.rankingSum((ArrayList<Integer>) query.keywords, query.keywordWeights); // TODO ADDED keywordWeights
+                // Get keyword relevance scores for all children
+                HashMap<Integer, Double> relevanceScores = (numberOfClusters != 0)
+                    ? invertedFile.rankingSumClusterEnhance(query.keywords, query.keywordWeights)
+                    : invertedFile.rankingSum((ArrayList<Integer>) query.keywords, query.keywordWeights);
 
-                for (int child = 0; child < node.getChildrenCount(); child++) {
-                    double irscore;
-                    Double var = filter.get(node.getChildIdentifier(child));
-                    if (var == null)
+                // Process each child node
+                for (int childIndex = 0; childIndex < node.getChildrenCount(); childIndex++) {
+                    int childId = node.getChildIdentifier(childIndex);
+
+                    // Skip if no IR score available (no textual relevance)
+                    Double irScore = relevanceScores.get(childId);
+                    if (irScore == null) {
                         continue;
-                    else
-                        irscore = var;
-
-                    if (node.getLevel() == 0) {
-                        rtreeEntry = new RtreeEntry(node.getChildIdentifier(child), true);
-                    } else {
-                        rtreeEntry = new RtreeEntry(node.getChildIdentifier(child), false);
                     }
-                    double mind = combinedScore(node.getChildMBR(child).getMinimumDistance(query.location), irscore);
 
-                    queue.add(new NNEntry(rtreeEntry, mind));
+                    // Create entry based on node level
+                    boolean isLeafEntry = node.getLevel() == 0;
+                    RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
 
+                    // Calculate combined score using both spatial and textual measures
+                    double spatialDistance = node.getChildMBR(childIndex).getMinimumDistance(query.location);
+                    double combinedScore = combinedScore(spatialDistance, irScore);
+
+                    // Add to queue for further processing
+                    queue.add(new NNEntry(childEntry, combinedScore));
                 }
             }
         }
+
+        // Sort results by combined score (best first)
         Collections.sort(results);
         return results;
     }
 
+
+    //==========================================================================================
+    //====================== (Legacy) Location-based Keyword Top-k Queries =====================
+    //==========================================================================================
 
     /**
      * Performs a Location-based Keyword Top-k (LKT) query to find the k nearest objects that match both spatial
@@ -748,226 +862,171 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
      * - Keyword relevance is calculated using the inverted file index
      * - Final score is computed using alphaDistribution parameter to balance spatial and textual relevance
      *
-     * @param invertedFile The inverted file index that stores keyword information for each node.
-     *                    Used to compute textual relevance scores during traversal.
-     * @param q           The query object containing both the spatial location (point) and
-     *                    keywords with optional weights for relevance calculation.
-     * @param topk        The number of nearest neighbors to return. The algorithm will return
-     *                    at most this many results, ordered by combined spatial-textual score.
-     * @see Query
-     * @see IDocumentIndex
-     * @see #combinedScore(double, double)
+     * @param invertedFile The inverted file index that stores keyword information for each node
+     * @param query The query object containing both the spatial location and keywords
+     * @param topk The number of nearest neighbors to return
+     * @return List of results sorted by ascending combined cost (best matches first)
      */
-    public void lkt(IDocumentIndex invertedFile, Query q, int topk) {
-        // Use diamond operator and more descriptive variable name
-        PriorityQueue<NNEntry> queue = new PriorityQueue<>(100, new NNEntryComparator());
-        RtreeEntry entry = new RtreeEntry(rootID, false);
-        queue.add(new NNEntry(entry, 0.0));
+    public List<SKNNQuery.Result> lkt(IDocumentIndex invertedFile, SKNNQuery query, int topk) {
+        // Priority queue for best-first traversal based on combined cost
+        PriorityQueue<NNEntry> queue = new PriorityQueue<>();
+        queue.add(new NNEntry(new RtreeEntry(rootID, false), 0.0));
 
+        List<SKNNQuery.Result> results = new ArrayList<>();
         int resultsFound = 0;
-        double kthDistance = 0.0;
+        double kthDistance = Double.MAX_VALUE;
 
-        while (!queue.isEmpty()) {
-            NNEntry first = queue.poll();
-            entry = (RtreeEntry) first.entry;
+        while (!queue.isEmpty() && results.size() < topk) {
+            NNEntry currentEntry = queue.poll();
+            RtreeEntry rtreeEntry = (RtreeEntry) currentEntry.entry;
 
             numOfVisitedNodes++;
 
-            if (entry.isLeafEntry) {
-                // Early termination condition
-                if (resultsFound >= topk && first.getSpatialCost() > kthDistance) {
-                    break;
-                }
-
+            if (rtreeEntry.isLeafEntry) {
+                // This is a data object (POI)
+                // Add to results and update threshold
+                results.add(new SKNNQuery.Result(
+                    rtreeEntry.getIdentifier(),
+                    currentEntry.getIrCost(),
+                    currentEntry.getSpatialCost()
+                ));
                 resultsFound++;
-                logger.debug("Leaf: {} , minDist: {}", entry.getIdentifier(), first.getSpatialCost());
-                kthDistance = first.getSpatialCost();
+                kthDistance = currentEntry.getSpatialCost();
             } else {
-                BaseNode node = readNode(entry.getIdentifier());
+                // Process internal node
+                BaseNode node = readNode(rtreeEntry.getIdentifier());
 
                 // Load inverted file and get rankings
                 invertedFile.load(node.getIdentifier());
-                HashMap<Integer, Double> filter = (numberOfClusters != 0)
-                        ? invertedFile.rankingSumClusterEnhance(q.keywords, q.keywordWeights)
-                        : invertedFile.rankingSum((ArrayList<Integer>) q.keywords, q.keywordWeights); // TODO ADDED keywordWeights
+                HashMap<Integer, Double> relevanceScores = (numberOfClusters != 0)
+                    ? invertedFile.rankingSumClusterEnhance(query.keywords, query.keywordWeights)
+                    : invertedFile.rankingSum((ArrayList<Integer>) query.keywords, query.keywordWeights);
 
-                // Process child nodes
-                for (int child = 0; child < node.getChildrenCount(); child++) {
-                    // Skip if no IR score available
-                    Double irScore = filter.get(node.getChildIdentifier(child));
+                // Process each child node
+                for (int childIndex = 0; childIndex < node.getChildrenCount(); childIndex++) {
+                    int childId = node.getChildIdentifier(childIndex);
+
+                    // Skip if no IR score available (no textual relevance)
+                    Double irScore = relevanceScores.get(childId);
                     if (irScore == null) {
                         continue;
                     }
 
                     // Create entry based on node level
                     boolean isLeafEntry = node.getLevel() == 0;
-                    RtreeEntry childEntry = new RtreeEntry(node.getChildIdentifier(child), isLeafEntry);
+                    RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
 
-                    // Calculate combined score and add to queue
-                    double combinedDistance = combinedScore(
-                            node.getChildMBR(child).getMinimumDistance(q.location),
-                            irScore);
+                    // Calculate combined score using both spatial and textual measures
+                    double spatialDistance = node.getChildMBR(childIndex).getMinimumDistance(query.location);
+                    double combinedScore = combinedScore(spatialDistance, irScore);
 
-                    queue.add(new NNEntry(childEntry, combinedDistance));
+                    // Add to queue for further processing
+                    queue.add(new NNEntry(childEntry, combinedScore));
                 }
             }
         }
+
+        // Sort results by combined score (best first)
+        Collections.sort(results);
+        return results;
     }
 
 
+    //==========================================================================================
+    //============================= Auxiliary Methods ==========================================
+    //==========================================================================================
+
     /**
-      * Calculates the spatial and textual costs for each query against all child nodes.
-      * For each child node, computes a list of costs corresponding to each input query.
-      *
-      * @param invertedFile The inverted file index used to calculate textual relevance scores
-      * @param queries List of queries, each containing location and keyword criteria
-      * @param n The current node whose children are being evaluated
-      * @return A HashMap where:
-      *         - Key: Child node index (0-based)
-      *         - Value: List of Cost objects, one per query, containing:
-      *           - IR score (textual relevance)
-      *           - Spatial distance
-      *           - Combined cost (spatial + textual)
-      */
-//    private HashMap<Integer, List<Cost>> calculateQueryCosts(IDocumentIndex invertedFile, List<Query> queries, BaseNode n) {
-//
-//        HashMap<Integer, List<Cost>> costs = new HashMap<>();
-//        HashMap<Integer, Double> similarities;
-//
-//        for (int child = 0; child < n.getChildrenCount(); child++) {
-//            costs.put(child, new ArrayList<Cost>());
-//        }
-//
-//        invertedFile.load(n.getIdentifier());
-//        for (Query q : queries) {
-//            if (numberOfClusters != 0) {
-//                similarities = invertedFile.rankingSumClusterEnhance(q.keywords, q.keywordWeights);
-//            }
-//            else {
-//                similarities = invertedFile.rankingSum(q.keywords, q.keywordWeights);
-//            }
-//
-//            for (int child = 0; child < n.getChildrenCount(); child++) {
-//                int childId = n.getChildIdentifier(child);
-//                double irScore = 0;
-//                if (similarities.containsKey(childId))
-//                    irScore = similarities.get(childId);
-//
-//                double spatialCost = n.getChildMBR(child).getMinimumDistance(q.location);
-//                double queryCost = combinedScore(spatialCost, irScore);
-//
-//                costs.get(child).add(new Cost(irScore, spatialCost, queryCost));
-//            }
-//        }
-//        return costs;
-//    }
-
-    private HashMap<Integer, List<Cost>> calculateQueryCosts(IDocumentIndex invertedFile, List<Query> queries, BaseNode n) {
-        HashMap<Integer, List<Cost>> costs = new HashMap<>(); // Stores final result: childIndex -> List<Cost>
-
-        int numChildren = n.getChildrenCount();
-        if (numChildren == 0) {
-            return costs; // No children, no costs to calculate
+     * Calculates costs for all queries against all children of a node.
+     * This method efficiently computes both spatial and textual relevance scores
+     * by minimizing redundant operations and using batch processing where possible.
+     *
+     * @param invertedFile Document index used for textual relevance calculation
+     * @param queries List of queries containing locations and keywords
+     * @param node The current node whose children are being evaluated
+     * @return Map from child index to list of costs (one per query)
+     */
+    private HashMap<Integer, List<Cost>> calculateQueryCosts(IDocumentIndex invertedFile, List<Query> queries, BaseNode node) {
+        int numChildren = node.getChildrenCount();
+        if (numChildren == 0 || queries.isEmpty()) {
+            return new HashMap<>(); // Early return for edge cases
         }
 
-        List<Integer> childIdentifiers = new ArrayList<>(numChildren);
+        // Result container: child index -> list of costs (one per query)
+        HashMap<Integer, List<Cost>> costs = new HashMap<>(numChildren);
+
+        // Pre-fetch all child data to avoid repeated method calls
+        List<Integer> childIds = new ArrayList<>(numChildren);
         List<IShape> childMBRs = new ArrayList<>(numChildren);
 
-        // Pre-fetch all child identifiers and MBRs ONCE for node 'n'.
-        // Also initialize the 'costs' map structure.
+        // Initialize data structures
         for (int i = 0; i < numChildren; i++) {
-            childIdentifiers.add(n.getChildIdentifier(i));
-            childMBRs.add(n.getChildMBR(i));
-            costs.put(i, new ArrayList<>(queries.size())); // Initialize list for each child index
+            childIds.add(node.getChildIdentifier(i));
+            childMBRs.add(node.getChildMBR(i));
+            costs.put(i, new ArrayList<>(queries.size()));
         }
 
-        invertedFile.load(n.getIdentifier()); // Load data for the current node 'n' once
+        // Load inverted file once for this node
+        invertedFile.load(node.getIdentifier());
 
-        // Loop 1: Iterate over queries
-        for (Query q : queries) {
-            // Calculate IR similarities for the current query 'q' against all children of 'n'.
-            // This map is keyed by actual child ID.
-            HashMap<Integer, Double> similaritiesForQuery;
-            if (numberOfClusters != 0) {
-                similaritiesForQuery = invertedFile.rankingSumClusterEnhance(q.keywords, q.keywordWeights);
-            } else {
-                similaritiesForQuery = invertedFile.rankingSum(q.keywords, q.keywordWeights);
-            }
+        // Process each query
+        for (Query query : queries) {
+            // Get textual similarity scores for current query (indexed by child ID)
+            HashMap<Integer, Double> similarities = (numberOfClusters != 0)
+                ? invertedFile.rankingSumClusterEnhance(query.keywords, query.keywordWeights)
+                : invertedFile.rankingSum(query.keywords, query.keywordWeights);
 
-            // Loop 2: Iterate over children (using pre-fetched data)
+            // Calculate costs for each child
             for (int childIdx = 0; childIdx < numChildren; childIdx++) {
-                int actualChildId = childIdentifiers.get(childIdx); // Use pre-fetched actual ID
-                IShape childMBR = childMBRs.get(childIdx);          // Use pre-fetched MBR
+                int childId = childIds.get(childIdx);
+                IShape childMBR = childMBRs.get(childIdx);
 
-                // Get IR score for the specific childId for the current query.
-                // Default to 0.0 if not present.
-                double irScore = similaritiesForQuery.getOrDefault(actualChildId, 0.0);
+                // Get textual relevance score (default 0 if no match)
+                double irScore = similarities.getOrDefault(childId, 0.0);
 
-                // Calculate spatial cost using the pre-fetched MBR.
-                double spatialCost = childMBR.getMinimumDistance(q.location);
-                // Calculate combined cost.
-                double queryCost = combinedScore(spatialCost, irScore);
+                // Calculate spatial distance and combined score
+                double spatialCost = childMBR.getMinimumDistance(query.location);
+                double combinedCost = combinedScore(spatialCost, irScore);
 
-                // Add the cost to the list for the current child (keyed by childIdx).
-                costs.get(childIdx).add(new Cost(irScore, spatialCost, queryCost));
+                // Store results
+                costs.get(childIdx).add(new Cost(irScore, spatialCost, combinedCost));
             }
         }
+
         return costs;
     }
 
+
     /**
      * Calculates a combined score that balances spatial proximity and keyword relevance.
-     * The score is normalized between 0 and 1, where smaller values indicate better matches.
+     * Lower scores indicate better matches (closer to the query point and more textually relevant).
      *
-     * @param spatial The spatial distance between query location and indexed object,
-     *               measured in the dataset's distance units
-     * @param ir      The information retrieval relevance score between 0 and 1,
-     *               where 1 indicates perfect keyword match
-     * @return A combined score between 0 and 1, computed as:
-     *         alphaDistribution * (spatial/maxD) + (1-alphaDistribution) * (1-ir)
+     * @param spatial Spatial distance between query location and indexed object
+     * @param ir Information retrieval relevance score, where higher values (0-1) indicate better keyword matches
+     * @return Combined score between 0 and 1, with lower values indicating better overall relevance
      */
     public double combinedScore(double spatial, double ir) {
-        // Normalize spatial cost by maximum distance in dataset
-        double spatialCost = Math.max(0, spatial / datasetParameters.maxD);
+        // Normalize spatial cost using maximum dataset distance (clamped to [0,1])
+        double spatialCost = Math.min(1.0, Math.max(0.0, spatial / datasetParameters.maxD));
 
-        // Convert IR score to a cost (1 - relevance)
-        double keywordMismatchCost = Math.max(0, 1 - ir);
+        // Convert IR score to a cost (1 - relevance), ensuring it's in [0,1] range
+        double keywordMismatchCost = Math.min(1.0, Math.max(0.0, 1.0 - ir));
 
         // Combine costs using alpha weighting parameter
-        return alphaDistribution * spatialCost + (1 - alphaDistribution) * keywordMismatchCost;
+        return alphaDistribution * spatialCost + (1.0 - alphaDistribution) * keywordMismatchCost;
     }
 
+     /**
+      * Returns the number of nodes visited during the last query operation.
+      * This is useful for performance analysis and comparing different query algorithms.
+      *
+      * @return The count of nodes that were accessed during query processing
+      */
+     @Override
+     public int getVisitedNodes() {
+         return numOfVisitedNodes;
+     }
 
-    /**
-     * Returns a string representation of the IRTreeBase with important parameters and statistics.
-     * Extends the base RTree toString with IRTreeBase specific parameters.
-     *
-     * @return A formatted string containing node count, configuration parameters and statistics
-     */
-//    @Override
-//    public String toString() {
-//        StringBuilder sb = new StringBuilder();
-//        sb.append("IRTreeBase{")
-//          .append("\n  id=").append(rootID)
-//          .append("\n  numOfVisitedNodes=").append(numOfVisitedNodes)
-//          .append("\n  numberOfClusters=").append(numberOfClusters)
-//          .append("\n  alphaDistribution=").append(alphaDistribution)
-//          .append("\n  dimension=").append(dimension)
-//          .append("\n  treeVariant=").append(treeVariant)
-//          .append("\n  fillFactor=").append(fillFactor)
-//          .append("\n  indexCapacity=").append(indexCapacity)
-//          .append("\n  leafCapacity=").append(leafCapacity)
-//          .append("\n  nearMinimumOverlapFactor=").append(nearMinimumOverlapFactor)
-//          .append("\n  splitDistributionFactor=").append(splitDistributionFactor)
-//          .append("\n  reinsertFactor=").append(reinsertFactor);
-//
-//        if (datasetParameters != null) {
-//          sb.append("\n  datasetParameters=").append(datasetParameters);
-//        }
-//
-//        sb.append("\n}");
-//        return sb.toString();
-//    }
 
     @Override
     public String toString() {
@@ -1003,24 +1062,21 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
     }
 
 
+    //==========================================================================================
+    //============================== Internal Classes ==========================================
+    //==========================================================================================
+
     /**
-     * Put the entry with highest cost first
+     * Comparator that orders AggregateSKNNQuery.Result objects by decreasing combined cost.
+     * This creates a max-heap where the object with the highest cost is at the top,
+     * making it efficient to remove the worst result when the queue is full.
      */
     private static class WorstFirstNNEntryComparator implements Comparator<AggregateSKNNQuery.Result> {
-
         @Override
         public int compare(AggregateSKNNQuery.Result n1, AggregateSKNNQuery.Result n2) {
-            if (n1.aggregateCost.getCombinedCost() > n2.aggregateCost.getCombinedCost())
-                return -1;
-            if (n1.aggregateCost.getCombinedCost() < n2.aggregateCost.getCombinedCost())
-                return 1;
-            return 0;
+            // Compare in reverse order (highest cost first)
+            return Double.compare(n2.aggregateCost.getCombinedCost(), n1.aggregateCost.getCombinedCost());
         }
-
-    }
-
-    public int getVisitedNodes() {
-        return numOfVisitedNodes;
     }
 
 }

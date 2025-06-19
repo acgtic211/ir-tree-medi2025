@@ -13,63 +13,115 @@ import org.ual.spatiotextualindex.irtreebase.IRTreeBase;
 
 import java.util.ArrayList;
 
+/**
+  * The IRTree class extends the IRTreeBase and provides functionality for
+  * creating and traversing an IRTree structure for spatio-textual indexing.
+  * It integrates spatial and textual data, allowing efficient storage and
+  * retrieval of documents based on both spatial and textual attributes.
+  */
 public class IRTree extends IRTreeBase {
     private static final Logger logger = LogManager.getLogger(IRTree.class);
 
+    /**
+     * Constructs an IRTree instance with the specified property set, storage manager,
+     * and dataset parameters.
+     *
+     * @param propertySet         The set of properties for configuring the IRTree.
+     * @param storageManager      The storage manager for handling document storage.
+     * @param datasetParameters   Parameters related to the dataset being processed.
+     */
     public IRTree(PropertySet propertySet, IStorageManager storageManager, DatasetParameters datasetParameters) {
         super(propertySet, storageManager, datasetParameters);
     }
 
-    public ArrayList<WeightEntry> createIRTree(IStore ds, IDocumentIndex invertedFile) {
-        // Implementation for creating the IRTree
-        // This method should initialize the IRTree structure and set up any necessary parameters
-        // based on the provided dataset and inverted file.
-        BaseNode node = readNode(rootID);
 
-        return irTraversal(ds, invertedFile, node);
+    /**
+     * Creates an IRTree structure based on the provided dataset and inverted file.
+     * This method initializes the IRTree and sets up the necessary parameters for
+     * storing and retrieving documents.
+     *
+     * @param ds                The data store containing document weights.
+     * @param invertedFile      The inverted file index for document retrieval.
+     * @return                  An ArrayList of WeightEntry objects representing the
+     *                          pseudo-document structure of the IRTree.
+     */
+    public ArrayList<WeightEntry> createIRTree(IStore ds, IDocumentIndex invertedFile) {
+        if (ds == null || invertedFile == null) {
+            logger.error("Data store or inverted file is null");
+            throw new IllegalArgumentException("Data store and inverted file must not be null");
+        }
+
+        logger.debug("Creating IRTree structure with root ID: {}", rootID);
+        // Read the root node to start the traversal process
+        BaseNode rootNode = readNode(rootID);
+        if (rootNode == null) {
+            logger.error("Failed to read root node with ID: {}", rootID);
+            throw new IllegalStateException("Root node could not be retrieved");
+        }
+
+        // Traverse the tree starting from the root node to build the inverted file index
+        return irTraversal(ds, invertedFile, rootNode);
     }
 
-    private ArrayList<WeightEntry> irTraversal(IStore ds, IDocumentIndex invertedFile, BaseNode n) {
-        if (n.getLevel() == 0) {
-            invertedFile.create(n.getIdentifier());
 
-            int child;
-            for (child = 0; child < n.getChildrenCount(); child++) {
-                int docID = n.getChildIdentifier(child);
+    /**
+     * Traverses the IRTree recursively to build the inverted file index.
+     * This method processes each node in the tree, adding documents and their
+     * associated weights to the inverted file.
+     *
+     * @param ds                The data store containing document weights.
+     * @param invertedFile      The inverted file index for document retrieval.
+     * @param node                 The current node being processed in the IRTree.
+     * @return                  An ArrayList of WeightEntry objects representing
+     *                          the pseudo-document structure of the IRTree.
+     */
+    private ArrayList<WeightEntry> irTraversal(IStore ds, IDocumentIndex invertedFile, BaseNode node) {
+        // Create the inverted file entry for this node
+        invertedFile.create(node.getIdentifier());
 
+        if (node.getLevel() == 0) {
+            // This is a leaf node (level 0)
+            logger.debug("Processing leaf node: {}", node.getIdentifier());
+
+            // Process each child of the leaf node
+            for (int childIndex = 0; childIndex < node.getChildrenCount(); childIndex++) {
+                int docID = node.getChildIdentifier(childIndex);
                 ArrayList<WeightEntry> document = ds.read(docID).weights;
-                if (document == null) { // TODO DELETE THIS
-                    System.out.println("Can't find document " + docID);
-                    System.exit(-1);
+
+                if (document == null) {
+                    logger.error("Document not found with ID: {}", docID);
+                    throw new IllegalStateException("Unable to find document " + docID);
                 }
-                invertedFile.addDocument(n.getIdentifier(), docID, document);
+
+                invertedFile.addDocument(node.getIdentifier(), docID, document);
             }
-            ArrayList<WeightEntry> pseudoDoc = invertedFile.store(n.getIdentifier());
-
-            return pseudoDoc;
-
         } else {
+            // This is an index node (non-leaf)
+            logger.debug("Processing index node: {}", node.getIdentifier());
 
-            invertedFile.create(n.getIdentifier());
-            logger.debug("Processing index node: {}", n.getIdentifier());
+            // Process each child node recursively
+            for (int childIndex = 0; childIndex < node.getChildrenCount(); childIndex++) {
+                int childID = node.getChildIdentifier(childIndex);
+                BaseNode childNode = readNode(childID);
 
-            int child;
-            for (child = 0; child < n.getChildrenCount(); child++) {
-                BaseNode nn = readNode(n.getChildIdentifier(child));
-                ArrayList<WeightEntry> pseudoDoc = irTraversal(ds, invertedFile, nn);
-                int docID = n.getChildIdentifier(child);
+                if (childNode == null) {
+                    logger.error("Child node not found with ID: {}", childID);
+                    throw new IllegalStateException("Unable to read child node " + childID);
+                }
+
+                // Recursive call to process the child node
+                ArrayList<WeightEntry> pseudoDoc = irTraversal(ds, invertedFile, childNode);
 
                 if (pseudoDoc == null) {
-                    System.out.println("Can't find document " + docID);
-                    System.exit(-1);
-
+                    logger.error("Pseudo-document is null for node ID: {}", childID);
+                    throw new IllegalStateException("Generated pseudo-document is null for node " + childID);
                 }
-                invertedFile.addDocument(n.getIdentifier(), docID, pseudoDoc);
+
+                invertedFile.addDocument(node.getIdentifier(), childID, pseudoDoc);
             }
-
-            ArrayList<WeightEntry> pseudoDoc = invertedFile.store(n.getIdentifier());
-
-            return pseudoDoc;
         }
+
+        // Store and return the pseudo-document for this node
+        return invertedFile.store(node.getIdentifier());
     }
 }
