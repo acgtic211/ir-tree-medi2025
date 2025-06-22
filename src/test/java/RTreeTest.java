@@ -3,9 +3,6 @@
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.ual.spatialindex.rtree.RTree; // Class under test
-import org.ual.spatialindex.rtree.BulkLoader;
-import org.ual.spatialindex.rtreebase.BaseNode;
-import org.ual.spatialindex.rtreebase.BaseRTree;
 import org.ual.spatialindex.spatialindex.*;
 import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.NodeStorageManager;
@@ -421,7 +418,7 @@ public class RTreeTest {
 
         // Test with query region covering all objects
         Region fullQueryRegion = new Region(new double[]{0.0, 0.0}, new double[]{8.0, 8.0});
-        rtree.selfJoinQuery(fullQueryRegion, joinVisitor);
+        rtree.selfJoinIntersectionQuery(fullQueryRegion, joinVisitor);
 
         // Print all pairs for debugging
         System.out.println("Total pairs found: " + joinVisitor.pairs.size());
@@ -466,7 +463,7 @@ public class RTreeTest {
         // Additional test: limited query region
         SelfJoinVisitor partialVisitor = new SelfJoinVisitor();
         Region partialQueryRegion = new Region(new double[]{0.0, 0.0}, new double[]{3.0, 3.0});
-        rtree.selfJoinQuery(partialQueryRegion, partialVisitor);
+        rtree.selfJoinIntersectionQuery(partialQueryRegion, partialVisitor);
 
         // This should find the pairs in the first cluster
         assertTrue(partialVisitor.pairs.size() >= 3,
@@ -475,10 +472,152 @@ public class RTreeTest {
         // Test with empty region
         SelfJoinVisitor emptyVisitor = new SelfJoinVisitor();
         Region emptyRegion = new Region(new double[]{9.0, 9.0}, new double[]{10.0, 10.0});
-        rtree.selfJoinQuery(emptyRegion, emptyVisitor);
+        rtree.selfJoinIntersectionQuery(emptyRegion, emptyVisitor);
         assertTrue(emptyVisitor.pairs.isEmpty(), "Empty region should find no pairs");
     }
 
+    @Test
+    void testSelfJoinMinDistance() {
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+
+        // Create non-overlapping regions with varying distances between them
+        Region r1 = new Region(new double[]{0,0}, new double[]{1,1});     // id 1
+        Region r2 = new Region(new double[]{3,3}, new double[]{4,4});     // id 2 (distance to r1: ~2.83)
+        Region r3 = new Region(new double[]{2,0}, new double[]{3,1});     // id 3 (distance to r1: 1.0)
+        Region r4 = new Region(new double[]{10,10}, new double[]{11,11}); // id 4 (far from others)
+        Region r5 = new Region(new double[]{5,5}, new double[]{6,6});     // id 5 (distance to r2: ~1.41)
+        Region r6 = new Region(new double[]{0,3}, new double[]{1,4});     // id 6 (distance to r1: 2.0)
+        Region r7 = new Region(new double[]{7,7}, new double[]{8,8});     // id 7 (distance to r5: ~1.41)
+
+        // Insert regions
+        rtree.insertData(null, r1, 1);
+        rtree.insertData(null, r2, 2);
+        rtree.insertData(null, r3, 3);
+        rtree.insertData(null, r4, 4);
+        rtree.insertData(null, r5, 5);
+        rtree.insertData(null, r6, 6);
+        rtree.insertData(null, r7, 7);
+
+        // Create a custom visitor that tracks distance-based pairs
+        class DistanceJoinVisitor implements IVisitor {
+            public final List<List<Integer>> pairs = new ArrayList<>();
+
+            @Override
+            public void visitNode(INode n) {}
+
+            @Override
+            public void visitData(IData d) {}
+
+            @Override
+            public void visitData(ArrayList<IData> v) {
+                if (v != null && v.size() == 2) {
+                    int id1 = v.get(0).getIdentifier();
+                    int id2 = v.get(1).getIdentifier();
+
+                    // Only add the pair if id1 < id2 to avoid duplicates
+                    if (id1 < id2) {
+                        List<Integer> pair = Arrays.asList(id1, id2);
+                        // Check if this exact pair already exists in our collection
+                        boolean pairExists = false;
+                        for (List<Integer> existingPair : pairs) {
+                            if (existingPair.get(0) == id1 && existingPair.get(1) == id2) {
+                                pairExists = true;
+                                break;
+                            }
+                        }
+
+                        if (!pairExists) {
+                            pairs.add(pair);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Test with epsilon = 1.0 (should find pairs with distance <= 1.0)
+        DistanceJoinVisitor visitor1 = new DistanceJoinVisitor();
+        Region fullQueryRegion = new Region(new double[]{0.0, 0.0}, new double[]{12.0, 12.0});
+        rtree.selfJoinMinimumDistanceQuery(fullQueryRegion, 1.0, visitor1);
+
+        // Print all pairs for debugging
+        System.out.println("Pairs with distance <= 1.0: " + visitor1.pairs.size());
+        for (List<Integer> pair : visitor1.pairs) {
+            System.out.println("Pair: " + pair.get(0) + "," + pair.get(1));
+        }
+
+        // Should find the pair (1,3) as they're exactly 1.0 units apart
+        assertEquals(1, visitor1.pairs.size(), "Should find exactly 1 pair with distance <= 1.0");
+        assertTrue(
+                visitor1.pairs.stream().anyMatch(pair ->
+                        (pair.contains(1) && pair.contains(3))
+                ),
+                "Distance join should find pair (1,3) with distance = 1.0"
+        );
+
+        // Test with epsilon = 2.0 (should find pairs with distance <= 2.0)
+        DistanceJoinVisitor visitor2 = new DistanceJoinVisitor();
+        rtree.selfJoinMinimumDistanceQuery(fullQueryRegion, 2.0, visitor2);
+
+        System.out.println("Pairs with distance <= 2.0: " + visitor2.pairs.size());
+        for (List<Integer> pair : visitor2.pairs) {
+            System.out.println("Pair: " + pair.get(0) + "," + pair.get(1));
+        }
+
+        // Should find pairs (1,3) and (1,6) as they're within 2.0 units
+        assertTrue(visitor2.pairs.size() >= 2,
+                "Should find at least 2 pairs with distance <= 2.0, found: " + visitor2.pairs.size());
+        assertTrue(
+                visitor2.pairs.stream().anyMatch(pair ->
+                        (pair.contains(1) && pair.contains(3))
+                ),
+                "Distance join should find pair (1,3)"
+        );
+        assertTrue(
+                visitor2.pairs.stream().anyMatch(pair ->
+                        (pair.contains(1) && pair.contains(6))
+                ),
+                "Distance join should find pair (1,6)"
+        );
+
+        // Test with epsilon = 3.0 (should find more pairs)
+        DistanceJoinVisitor visitor3 = new DistanceJoinVisitor();
+        rtree.selfJoinMinimumDistanceQuery(fullQueryRegion, 3.0, visitor3);
+
+        System.out.println("Pairs with distance <= 3.0: " + visitor3.pairs.size());
+        for (List<Integer> pair : visitor3.pairs) {
+            System.out.println("Pair: " + pair.get(0) + "," + pair.get(1));
+        }
+
+        // Should find at least the pairs we already identified plus (1,2) and others
+        assertTrue(visitor3.pairs.size() >= 3,
+                "Should find at least 3 pairs with distance <= 3.0, found: " + visitor3.pairs.size());
+        assertTrue(
+                visitor3.pairs.stream().anyMatch(pair ->
+                        (pair.contains(1) && pair.contains(2))
+                ),
+                "Distance join should find pair (1,2) with distance ~2.83"
+        );
+
+        // Test with limited query region
+        DistanceJoinVisitor partialVisitor = new DistanceJoinVisitor();
+        Region partialQueryRegion = new Region(new double[]{0.0, 0.0}, new double[]{5.0, 5.0});
+        rtree.selfJoinMinimumDistanceQuery(partialQueryRegion, 2.0, partialVisitor);
+
+        // This should find only pairs within the partial region with distance <= 2.0
+        assertTrue(partialVisitor.pairs.size() >= 1,
+                "Partial query should find at least 1 pair within distance 2.0, found: " + partialVisitor.pairs.size());
+        assertTrue(
+                partialVisitor.pairs.stream().anyMatch(pair ->
+                        (pair.contains(1) && pair.contains(3))
+                ),
+                "Partial distance join should find pair (1,3)"
+        );
+
+        // Test with epsilon = 0 (should find no pairs since regions don't overlap)
+        DistanceJoinVisitor visitor0 = new DistanceJoinVisitor();
+        rtree.selfJoinMinimumDistanceQuery(fullQueryRegion, 0.0, visitor0);
+        assertTrue(visitor0.pairs.isEmpty(), "With epsilon=0, should find no pairs since regions don't overlap");
+    }
 
 
     @Test
