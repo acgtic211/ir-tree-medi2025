@@ -1048,13 +1048,13 @@ public abstract class BaseRTree implements ISpatialIndex {
         * @see ISpatialIndex#intersectionQuery
         * @see Region#intersects(IShape)
         */
-    public void selfJoinQuery(final IShape query, IVisitor visitor) {
+    public void selfJoinIntersectionQuery(final IShape query, IVisitor visitor) {
         if (query.getDimension() != dimension) {
             throw new IllegalArgumentException("selfJoinQuery: Shape has the wrong number of dimensions.");
         }
 
         Region mbr = query.getMBR();
-        selfJoinQuery(rootID, rootID, mbr, visitor);
+        selfJoinIntersectionQuery(rootID, rootID, mbr, visitor);
     }
 
 
@@ -1083,10 +1083,10 @@ public abstract class BaseRTree implements ISpatialIndex {
         * @param queryRegion Spatial bounds that constrain the search space
         * @param visitor     Callback object that processes matching pairs and traversed nodes
         *
-        * @see #selfJoinQuery(IShape, IVisitor)
+        * @see #selfJoinIntersectionQuery(IShape, IVisitor)
         * @see Region#intersects(IShape)
         */
-    private void selfJoinQuery(int id1, int id2, final Region queryRegion, IVisitor visitor) {
+    private void selfJoinIntersectionQuery(int id1, int id2, final Region queryRegion, IVisitor visitor) {
         BaseNode node1 = readNode(id1);
         BaseNode node2 = readNode(id2);
         visitor.visitNode(node1);
@@ -1098,6 +1098,7 @@ public abstract class BaseRTree implements ISpatialIndex {
                 continue;
             }
 
+            int childIndex2Start = (id1 == id2) ? childIndex1 : 0;
             for (int childIndex2 = 0; childIndex2 < node2.getChildrenCount(); ++childIndex2) {
                 // Skip if second child doesn't intersect with query region or first child
                 if (!queryRegion.intersects(node2.dataMBRs[childIndex2]) ||
@@ -1108,6 +1109,11 @@ public abstract class BaseRTree implements ISpatialIndex {
                 if (node1.getLevel() == 0) { // Leaf nodes - report data pairs
                     // Verify both nodes are at the same level
                     assert node2.getLevel() == 0 : "Both nodes should be leaves in self-join.";
+
+                    // Skip self-comparison at leaf level.
+                    if (id1 == id2 && childIndex1 == childIndex2) {
+                        continue;
+                    }
 
                     int dataId1 = node1.getChildIdentifier(childIndex1);
                     int dataId2 = node2.getChildIdentifier(childIndex2);
@@ -1132,13 +1138,97 @@ public abstract class BaseRTree implements ISpatialIndex {
 
                     // Only recurse if there's a meaningful intersection
                     if (refinedQueryRegion.getArea() > 0.0) {
-                        selfJoinQuery(
+                        selfJoinIntersectionQuery(
                             node1.getChildIdentifier(childIndex1),
                             node2.getChildIdentifier(childIndex2),
                             refinedQueryRegion,
                             visitor
                         );
                     }
+                }
+            }
+        }
+    }
+
+
+    /**
+     * Performs a self-join spatial query on the R-tree to find all object pairs
+     * within a specified maximum distance of each other in a given query region.
+     *
+     * <p>For any two objects A and B in the tree, the pair is reported if:
+     * <ul>
+     *   <li>Both A and B lie within the query region or within maxDistance of it
+     *   <li>The minimum distance between A and B is less than or equal to maxDistance
+     *   <li>A's identifier is less than B's identifier (to avoid duplicate pairs)
+     * </ul>
+     *
+     * @param query The query region that defines the spatial bounds for the join operation
+     * @param maxDistance The maximum distance between objects to be considered a match
+     * @param visitor Processes the matching object pairs through visitData() method
+     * @throws IllegalArgumentException if query's dimension doesn't match the R-tree's dimension
+     */
+    public void selfJoinMinimumDistanceQuery(final IShape query, double maxDistance, IVisitor visitor) {
+        if (query.getDimension() != dimension) {
+            throw new IllegalArgumentException("selfJoinQuery: Shape has the wrong number of dimensions.");
+        }
+
+        Region mbr = query.getMBR();
+        selfJoinMinimumDistanceQuery(rootID, rootID, mbr, visitor, maxDistance);
+    }
+
+
+    private void selfJoinMinimumDistanceQuery(int id1, int id2, final Region queryRegion, IVisitor visitor, double maxDistance) {
+        BaseNode node1 = readNode(id1);
+        BaseNode node2 = readNode(id2);
+        visitor.visitNode(node1);
+        visitor.visitNode(node2);
+
+        for (int childIndex1 = 0; childIndex1 < node1.getChildrenCount(); ++childIndex1) {
+            // Early filtering using the query region and max distance
+            if (queryRegion.getMinimumDistance(node1.dataMBRs[childIndex1]) > maxDistance) {
+                continue;
+            }
+
+            int childIndex2Start = (id1 == id2) ? childIndex1 : 0; //TODO TEST
+            for (int childIndex2 = 0; childIndex2 < node2.getChildrenCount(); ++childIndex2) {
+                // Skip if second child is too far from query region or first child
+                if (queryRegion.getMinimumDistance(node2.dataMBRs[childIndex2]) > maxDistance ||
+                        node1.dataMBRs[childIndex1].getMinimumDistance(node2.dataMBRs[childIndex2]) > maxDistance) {
+                    continue;
+                }
+
+                if (node1.getLevel() == 0) { // Leaf nodes - report data pairs
+                    // Verify both nodes are at the same level
+                    assert node2.getLevel() == 0 : "Both nodes should be leaves in self-join.";
+                    // TODO TEST
+                    // Skip self-comparison at leaf level.
+                    if (id1 == id2 && childIndex1 == childIndex2) {
+                        continue;
+                    }
+
+                    int dataId1 = node1.getChildIdentifier(childIndex1);
+                    int dataId2 = node2.getChildIdentifier(childIndex2);
+
+                    // Process pairs only once (avoid duplicates and self-pairs)
+                    if (dataId1 < dataId2) {
+                        ArrayList<IData> pair = new ArrayList<>(2);
+                        pair.add(new Data(node1.nodeData, node1.dataMBRs[childIndex1], dataId1));
+                        pair.add(new Data(node2.nodeData, node2.dataMBRs[childIndex2], dataId2));
+                        visitor.visitData(pair);
+                        stats.queryResults++; // Update query statistics
+                    }
+                } else { // Internal nodes - recursive descent
+                    // Verify both nodes are at the same level
+                    assert node1.getLevel() == node2.getLevel() : "Nodes in self-join should be at the same level.";
+
+                    // Continue recursion for nodes that are within max distance
+                    selfJoinMinimumDistanceQuery(
+                            node1.getChildIdentifier(childIndex1),
+                            node2.getChildIdentifier(childIndex2),
+                            queryRegion,
+                            visitor,
+                            maxDistance
+                    );
                 }
             }
         }
