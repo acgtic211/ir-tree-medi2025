@@ -45,10 +45,10 @@ public class BuildSpatialIndices {
      * @return A new RTree containing all data points from the dataset
      */
     public static RTree buildRTree(DatasetParameters datasetParameters, int fanout,
-                                   double fillFactor, int dimension, int treeVariant) {
+                                   float fillFactor, int dimension, int treeVariant, int nearMinimumOverlapFactor) {
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             // Initialize common RTree properties
-            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant);
+            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
 
             // Create storage manager and initialize the tree
             IStorageManager storageManager = new NodeStorageManager();
@@ -89,10 +89,10 @@ public class BuildSpatialIndices {
      * @return A new RTree containing all data points from the dataset
      */
     public static RTree bulkloadRTree(DatasetParameters datasetParameters, int fanout,
-                                      double fillFactor, int dimension, int treeVariant, RTree.BulkLoadMethod bulkLoadMethod) {
+                                      float fillFactor, int dimension, int treeVariant, int nearMinimumOverlapFactor, RTree.BulkLoadMethod bulkLoadMethod) {
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             // Initialize common RTree properties
-            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant);
+            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
 
             // Create storage manager and initialize the tree
             IStorageManager storageManager = new NodeStorageManager();
@@ -158,13 +158,13 @@ public class BuildSpatialIndices {
      * @param invertedFile Inverted file index to be populated
      * @return A new IR-Tree containing spatial and textual data
      */
-    public static IRTree buildIRTree(DatasetParameters datasetParameters, int fanout, double fillFactor,
-                                     int dimension, int treeVariant, AbstractDocumentStore dms,
+    public static IRTree buildIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
+                                     int dimension, int treeVariant, int nearMinimumOverlapFactor, AbstractDocumentStore dms,
                                      IDocumentIndex invertedFile) {
         IRTree irTree;
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             // Initialize common RTree properties
-            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant);
+            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
 
             // Create storage manager and initialize the tree
             IStorageManager storageManager = new NodeStorageManager();
@@ -226,12 +226,12 @@ public class BuildSpatialIndices {
      * @param invertedFile Inverted file index to be populated
      * @return A new IR-Tree containing spatial and textual data
      */
-    public static IRTree bulkloadIRTree(DatasetParameters datasetParameters, int fanout, double fillFactor,
-                                        int dimension, int treeVariant, RTree.BulkLoadMethod bulkLoadMethod,
+    public static IRTree bulkloadIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
+                                        int dimension, int treeVariant, int nearMinimumOverlapFactor, RTree.BulkLoadMethod bulkLoadMethod,
                                         AbstractDocumentStore dms, IDocumentIndex invertedFile) {
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             // Initialize common RTree properties
-            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant);
+            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
 
             // Create storage manager and initialize the tree
             IStorageManager storageManager = new NodeStorageManager();
@@ -329,13 +329,13 @@ public class BuildSpatialIndices {
      * @param invertedFile Inverted file index to be populated
      * @return A new CIR-Tree containing spatial and textual data
      */
-    public static CIRTree buildCIRTree(DatasetParameters datasetParameters, int fanout, double fillFactor,
-                                        int dimension, int treeVariant, int numOfClusters, HashMap<Integer, Integer> clusterTree,
+    public static CIRTree buildCIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
+                                        int dimension, int treeVariant, int nearMinimumOverlapFactor, int numOfClusters, HashMap<Integer, Integer> clusterTree,
                                         AbstractDocumentStore dms, IDocumentIndex invertedFile) {
         CIRTree cirTree;
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             // Initialize common RTree properties
-            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant);
+            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
             propertySet.setProperty("NumberOfClusters", numOfClusters);
 
             // Create storage manager and initialize the tree
@@ -398,8 +398,8 @@ public class BuildSpatialIndices {
      * @param invertedFile Inverted file index to be populated
      * @return A new DIR-Tree containing spatial and textual data
      */
-    public static DIRTree buildDIRTree(DatasetParameters datasetParameters, int fanout, double fillFactor,
-                                       int dimension, int treeVariant, int maxWord, double betaArea,
+    public static DIRTree buildDIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
+                                       int dimension, int treeVariant, int nearMinimumOverlapFactor, int maxWord, double betaArea,
                                        AbstractDocumentStore dms, IDocumentIndex invertedFile) {
         DIRTree dirTree;
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
@@ -408,7 +408,7 @@ public class BuildSpatialIndices {
             AbstractDocumentStore.maxWord = maxWord;    // TODO: This is a global variable, consider refactoring to avoid global state
 
             // Initialize common RTree properties
-            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant);
+            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
             propertySet.setProperty("BetaArea", betaArea);
 
             // Create storage manager and initialize the tree
@@ -473,14 +473,14 @@ public class BuildSpatialIndices {
      * @param invertedFile Inverted file index to be populated
      * @return A new CDIR-Tree containing spatial and textual data
      */
-    public static CDIRTree buildCDIRTree(DatasetParameters datasetParameters, int fanout, double fillFactor,
-                                          int dimension, int treeVariant, int maxWord, double betaArea, int numOfClusters,
+    public static CDIRTree buildCDIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
+                                          int dimension, int treeVariant, int nearMinimumOverlapFactor,  int maxWord, double betaArea, int numOfClusters,
                                           HashMap<Integer, Integer> clusterTree, AbstractDocumentStore dms, IDocumentIndex invertedFile) {
         CDIRTree cdirTree;
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             AbstractDocumentStore.maxWord = maxWord;    // TODO: This is a global variable, consider refactoring to avoid global state
             // Initialize common RTree properties
-            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant);
+            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
             propertySet.setProperty("BetaArea", betaArea);
             propertySet.setProperty("NumberOfClusters", numOfClusters);
 
@@ -538,7 +538,7 @@ public class BuildSpatialIndices {
     /**
      * Creates the common PropertySet for RTree initialization
      */
-    private static PropertySet createRTreeProperties(double fillFactor, int fanout, int dimension, int treeVariant) {
+    private static PropertySet createRTreeProperties(float fillFactor, int fanout, int dimension, int treeVariant, int nearMinimumOverlapFactor) {
         PropertySet propertySet = new PropertySet();
         propertySet.setProperty("FillFactor", fillFactor);
         propertySet.setProperty("IndexCapacity", fanout);
@@ -547,6 +547,8 @@ public class BuildSpatialIndices {
         propertySet.setProperty("TreeVariant", treeVariant);
         //propertySet.setProperty("NearMinimumOverlapFactor", (int)(fanout * fillFactor)); // TODO MAKE THIS MORE CLEAR
         propertySet.setProperty("NearMinimumOverlapFactor", (int)(fanout * 0.35f)); // TODO MAKE THIS MORE CLEAR
+        propertySet.setProperty("NearMinimumOverlapFactor", nearMinimumOverlapFactor); // TODO MAKE THIS MORE CLEAR
+
         return propertySet;
     }
 

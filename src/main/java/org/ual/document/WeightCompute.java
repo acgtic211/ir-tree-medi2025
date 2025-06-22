@@ -24,6 +24,7 @@ public class WeightCompute {
      * @param wordsFile
      * @param weightList
      */
+    @Deprecated
     public static void ComputeTermWeights(String wordsFile, IStore weightList) {
         double lmd = 0.2; // smoothing factor
 
@@ -123,6 +124,7 @@ public class WeightCompute {
      * @param wordsFile filepath
      * @param weightList list of weights
      */
+    @Deprecated
     public static void ComputeTermWeights(String wordsFile, List<Weight> weightList) {
         double lmd = 0.2; // smoothing factor
 
