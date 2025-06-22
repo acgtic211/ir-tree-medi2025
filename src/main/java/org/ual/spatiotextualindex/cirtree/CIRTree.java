@@ -138,6 +138,7 @@ public class CIRTree extends IRTreeBase {
         }
 
         // Generate and return pseudo-documents for all clusters at this node
-        return invertedFile.storeClusterEnhance(node.getIdentifier(), numberOfClusters);
+        //return invertedFile.storeClusterEnhance(node.getIdentifier(), numberOfClusters);
+        return invertedFile.storeClusterEnhance(node.getIdentifier());
     }
 }

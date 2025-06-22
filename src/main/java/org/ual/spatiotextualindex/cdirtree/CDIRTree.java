@@ -301,6 +301,7 @@ public class CDIRTree extends IRTreeBase {
         }
 
         // Generate and return pseudo-documents for the current node
-        return invertedFile.storeClusterEnhance(node.getIdentifier(), numberOfClusters);
+        //return invertedFile.storeClusterEnhance(node.getIdentifier(), numberOfClusters);
+        return invertedFile.storeClusterEnhance(node.getIdentifier());
     }
 }

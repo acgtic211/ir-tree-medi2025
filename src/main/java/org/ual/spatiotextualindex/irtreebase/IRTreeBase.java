@@ -811,12 +811,12 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
                 BaseNode node = readNode(rtreeEntry.getIdentifier());
 
                 // Load inverted file for current node
-                invertedFile.load(node.getIdentifier());
+                //invertedFile.load(node.getIdentifier());
 
                 // Get keyword relevance scores for all children
                 HashMap<Integer, Double> relevanceScores = (numberOfClusters != 0)
-                    ? invertedFile.rankingSumClusterEnhance(query.keywords, query.keywordWeights)
-                    : invertedFile.rankingSum((ArrayList<Integer>) query.keywords, query.keywordWeights);
+                    ? invertedFile.rankingSumClusterEnhance(node.getIdentifier(), query.keywords, query.keywordWeights)
+                    : invertedFile.rankingSum(node.getIdentifier(), (ArrayList<Integer>) query.keywords, query.keywordWeights);
 
                 // Process each child node
                 for (int childIndex = 0; childIndex < node.getChildrenCount(); childIndex++) {
@@ -846,6 +846,14 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
         Collections.sort(results);
         return results;
     }
+
+
+    //==========================================================================================
+    //====================================== JOIN SK Queries ===================================
+    //==========================================================================================
+
+    // This is a self-join for spatio-textual queries where the same index is used for both sides of the join.
+    //public List<SKNNQuery.Result> selfJoinSKQuery(IDocumentIndex invertedFile, SKNNQuery query)
 
 
     //==========================================================================================
@@ -897,10 +905,10 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
                 BaseNode node = readNode(rtreeEntry.getIdentifier());
 
                 // Load inverted file and get rankings
-                invertedFile.load(node.getIdentifier());
+                //invertedFile.load(node.getIdentifier());
                 HashMap<Integer, Double> relevanceScores = (numberOfClusters != 0)
-                    ? invertedFile.rankingSumClusterEnhance(query.keywords, query.keywordWeights)
-                    : invertedFile.rankingSum((ArrayList<Integer>) query.keywords, query.keywordWeights);
+                    ? invertedFile.rankingSumClusterEnhance(node.getIdentifier(), query.keywords, query.keywordWeights)
+                    : invertedFile.rankingSum(node.getIdentifier(), (ArrayList<Integer>) query.keywords, query.keywordWeights);
 
                 // Process each child node
                 for (int childIndex = 0; childIndex < node.getChildrenCount(); childIndex++) {
@@ -967,14 +975,14 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
         }
 
         // Load inverted file once for this node
-        invertedFile.load(node.getIdentifier());
+        //invertedFile.load(node.getIdentifier());
 
         // Process each query
         for (Query query : queries) {
             // Get textual similarity scores for current query (indexed by child ID)
             HashMap<Integer, Double> similarities = (numberOfClusters != 0)
-                ? invertedFile.rankingSumClusterEnhance(query.keywords, query.keywordWeights)
-                : invertedFile.rankingSum(query.keywords, query.keywordWeights);
+                ? invertedFile.rankingSumClusterEnhance(node.getIdentifier(), query.keywords, query.keywordWeights)
+                : invertedFile.rankingSum(node.getIdentifier(), query.keywords, query.keywordWeights);
 
             // Calculate costs for each child
             for (int childIdx = 0; childIdx < numChildren; childIdx++) {
