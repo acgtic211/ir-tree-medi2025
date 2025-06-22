@@ -7,6 +7,7 @@ import org.ual.algorithm.aggregator.AggregatorFactory;
 import org.ual.algorithm.aggregator.IAggregator;
 import org.ual.algorithm.kmean.KMean;
 import org.ual.document.WeightCompute;
+import org.ual.documentindex.ArrayListInvertedFileIndex;
 import org.ual.documentindex.HashMapInvertedFileIndex;
 import org.ual.query.Query;
 import org.ual.querytype.AggregateSKNNQuery;
@@ -25,6 +26,7 @@ import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.NodeStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
 import org.ual.spatiotextualindex.cirtree.CIRTree;
+import org.ual.spatiotextualindex.irtree.IRTree;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -153,6 +155,66 @@ public class CIRTreeTest {
         assertNotNull(stats, "Statistics object should not be null.");
         assertTrue(stats.getNumberOfNodes() > 0, "Tree should contain nodes.");
         // More specific structural checks can be added if IRTree exposes relevant details
+    }
+
+    @Test
+    void testDifferentInvertedFileIndexImplementations() {
+        // Test with a different inverted file index implementation: HashMapInvertedFileIndex
+        HashMapInvertedFileIndex hashMapIndex = new HashMapInvertedFileIndex(numberOfClusters);
+        CIRTree hashMapTree = new CIRTree(propertySet, storageManager, datasetParameters);
+
+        // Insert the same spatial objects as in the main tree
+        for (Map.Entry<Integer, IShape> entry : sampleSpatialObjects.entrySet()) {
+            hashMapTree.insertData(null, entry.getValue(), entry.getKey());
+        }
+
+        // Calculate k-means clusters using the same parameters
+        HashMap<Integer, Integer> hashMapClusterTree = KMean.calculateKMean(weightStore, numberOfClusters, numberOfMoves);
+
+        // Create CIRTree with HashMapInvertedFileIndex
+        hashMapTree.createCIRTree(hashMapClusterTree, weightStore, hashMapIndex);
+
+        // Check if the tree using HashMapInvertedFileIndex can handle queries correctly
+        assertNotNull(hashMapTree, "Tree with HashMapInvertedFileIndex should be created.");
+        assertTrue(hashMapIndex.getTotalDocuments() >= sampleTextualObjects.keySet().size(),
+                "HashMapInvertedFileIndex should have indexed all documents.");
+
+        // Test with ArrayListInvertedFileIndex implementation
+        ArrayListInvertedFileIndex arrayListIndex = new ArrayListInvertedFileIndex(numberOfClusters);
+        CIRTree arrayListTree = new CIRTree(propertySet, storageManager, datasetParameters);
+
+        // Insert the same spatial objects
+        for (Map.Entry<Integer, IShape> entry : sampleSpatialObjects.entrySet()) {
+            arrayListTree.insertData(null, entry.getValue(), entry.getKey());
+        }
+
+        // Calculate k-means clusters (could reuse hashMapClusterTree if cluster assignment is deterministic)
+        HashMap<Integer, Integer> arrayListClusterTree = KMean.calculateKMean(weightStore, numberOfClusters, numberOfMoves);
+
+        // Create CIRTree with ArrayListInvertedFileIndex
+        arrayListTree.createCIRTree(arrayListClusterTree, weightStore, arrayListIndex);
+
+        // Check if the tree using ArrayListInvertedFileIndex can handle queries correctly
+        assertNotNull(arrayListTree, "Tree with ArrayListInvertedFileIndex should be created.");
+        assertTrue(arrayListIndex.getTotalDocuments() >= sampleTextualObjects.keySet().size(),
+                "ArrayListInvertedFileIndex should have indexed all documents.");
+
+        // Compare query results between the two implementations
+        ArrayList<Integer> keywords = new ArrayList<>(Collections.singletonList(101));
+        SKNNQuery sknnQuery = new SKNNQuery(1, queryPointInRegion, keywords);
+        float largeRadius = 100.0f;
+
+        List<SKNNQuery.Result> hashMapResults = hashMapTree.booleanRangeQuery(hashMapIndex, sknnQuery, largeRadius);
+        List<SKNNQuery.Result> arrayListResults = arrayListTree.booleanRangeQuery(arrayListIndex, sknnQuery, largeRadius);
+
+        // Results should be the same for both implementations
+        assertEquals(hashMapResults.size(), arrayListResults.size(),
+                "Both index implementations should return the same number of results.");
+
+        // Compare document IDs from both result sets
+        Set<Integer> hashMapIds = hashMapResults.stream().map(r -> r.id).collect(Collectors.toSet());
+        Set<Integer> arrayListIds = arrayListResults.stream().map(r -> r.id).collect(Collectors.toSet());
+        assertEquals(hashMapIds, arrayListIds, "Both index implementations should return the same document IDs.");
     }
 
     @Test
