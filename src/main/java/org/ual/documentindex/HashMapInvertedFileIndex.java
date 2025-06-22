@@ -8,76 +8,145 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class HashMapInvertedFileIndex implements IDocumentIndex {
-    //ConcurrentHashMap: Replaces HashMap for nodeInvListStorage to improve thread safety and performance.
-    //HashMap: Replaces ArrayList for invertedList to improve performance for sorted operations and binary search.
-    //computeIfAbsent: Simplifies the logic for adding entries to the invertedList.
-
-    protected ConcurrentHashMap<Integer, HashMap<Integer, InvertedListEntry>> nodeInvListStorage; // Inverted lists stored by node ID
-    protected HashMap<Integer, InvertedListEntry> invertedList; // Inverted list content
-    protected int numberOfClusters = 0;
-
     private static final Logger logger = LogManager.getLogger(HashMapInvertedFileIndex.class);
 
-//    public HashMapInvertedFileIndex() {
-//        nodeInvListStorage = new ConcurrentHashMap<>();
-//    }
+    /**
+     * Thread-safe storage for inverted lists, organized by node ID.
+     * - Key (Integer): Node ID in the tree structure
+     * - Value (HashMap): Maps terms (Integer) to their inverted list entries (InvertedListEntry)
+     * Uses ConcurrentHashMap to ensure thread-safety during concurrent access.
+     */
+    protected ConcurrentHashMap<Integer, HashMap<Integer, InvertedListEntry>> nodeInvListStorage;
 
+    protected int numberOfClusters = 0;
+
+
+    /**
+     * Constructor for HashMapInvertedFileIndex.
+     * Initializes the storage for inverted lists and sets the number of clusters.
+     *
+     * @param numberOfClusters The number of clusters to be used in the index.
+     */
     public HashMapInvertedFileIndex(int numberOfClusters) {
         nodeInvListStorage = new ConcurrentHashMap<>();
         this.numberOfClusters = numberOfClusters;
     }
 
+
+    /**
+      * Initializes a new, empty inverted list for the specified node.
+      * This method creates a mapping for the given `nodeId` in the internal storage,
+      * allowing documents to be added to the node's inverted index.
+      *
+      * @param nodeId the unique identifier of the node for which to create the inverted list
+      */
     public void create(int nodeId) {
-        invertedList = new HashMap<>();
-        nodeInvListStorage.put(nodeId, invertedList);
+        nodeInvListStorage.put(nodeId, new HashMap<>());
     }
 
-    public void load(int nodeId) {
-        invertedList = nodeInvListStorage.get(nodeId);
-    }
 
+    /**
+     * Adds a document to the inverted index for a specific node.
+     * Each term in the document is added to the node's inverted list with its corresponding weight.
+     *
+     * @param nodeId   the ID of the node where the document should be indexed
+     * @param docId    the unique identifier of the document being added
+     * @param document the list of weighted terms representing the document content
+     * @throws IllegalArgumentException if the specified node doesn't exist in the index
+     */
     public void addDocument(int nodeId, int docId, ArrayList<WeightEntry> document) {
-        load(nodeId);
-        //System.out.println("Adding document: " + docId + " to node: " + nodeId + " with " + document.size() + " entries" + " - " + document);
-        for (WeightEntry docEntry : document) {
-            InvertedListEntry invListEntry = invertedList.computeIfAbsent(docEntry.word, k -> new InvertedListEntry(docEntry.word));
-            PlEntry plEntry = new PlEntry(docId, docEntry.weight);
-            invListEntry.add(plEntry);
+        HashMap<Integer, InvertedListEntry> invertedList = nodeInvListStorage.get(nodeId);
+        if (invertedList == null) {
+            throw new IllegalArgumentException("Node " + nodeId + " not found in the index");
+        }
+
+        for (WeightEntry term : document) {
+            InvertedListEntry invListEntry = invertedList.computeIfAbsent(
+                term.word,
+                k -> new InvertedListEntry(term.word)
+            );
+            PlEntry postingEntry = new PlEntry(docId, term.weight);
+            invListEntry.add(postingEntry);
         }
     }
 
 
+    /**
+     * Adds a document to the inverted index for a specific node with cluster information.
+     * Each term in the document is added to the node's inverted list with its corresponding weight
+     * and cluster assignment.
+     *
+     * @param nodeId   the ID of the node where the document should be indexed
+     * @param docId    the unique identifier of the document being added
+     * @param document the list of weighted terms representing the document content
+     * @param cluster  the cluster ID to which this document belongs
+     * @throws IllegalArgumentException if the specified node doesn't exist in the index
+     */
     public void addDocument(int nodeId, int docId, ArrayList<WeightEntry> document, int cluster) {
-        load(nodeId);
+        HashMap<Integer, InvertedListEntry> invertedList = nodeInvListStorage.get(nodeId);
+        if (invertedList == null) {
+            throw new IllegalArgumentException("Node " + nodeId + " not found in the index");
+        }
 
         for (WeightEntry docEntry : document) {
-            InvertedListEntry invListEntry = invertedList.computeIfAbsent(docEntry.word, k -> new InvertedListEntry(docEntry.word));
+            InvertedListEntry invListEntry = invertedList.computeIfAbsent(
+                docEntry.word,
+                k -> new InvertedListEntry(docEntry.word)
+            );
             PlEntry plEntry = new PlEntry(docId, docEntry.weight, cluster);
             invListEntry.add(plEntry);
         }
     }
 
 
+    /**
+     * Stores the inverted list for a node as a collection of pseudo-documents.
+     * Each pseudo-document contains the maximum weight for each term in that node's inverted list.
+     *
+     * @param nodeId The ID of the node whose inverted list should be stored
+     * @return A list of pseudo-documents, where each document is represented by its term and maximum weight
+     */
     public ArrayList<WeightEntry> store(int nodeId) {
         ArrayList<WeightEntry> pseudoDoc = new ArrayList<>();
-        load(nodeId);
+        HashMap<Integer, InvertedListEntry> invertedList = nodeInvListStorage.get(nodeId);
 
-        for (InvertedListEntry invListEntry : invertedList.values()) {
-            double maxWeight = invListEntry.pl.stream().mapToDouble(plEntry -> plEntry.weight).max().orElse(Double.NEGATIVE_INFINITY);
-            WeightEntry weightEntry = new WeightEntry(invListEntry.term, maxWeight);
-            pseudoDoc.add(weightEntry);
+        if (invertedList == null) {
+            logger.warn("Inverted list for nodeId {} not found during store operation.", nodeId);
+            return pseudoDoc;
         }
 
-        nodeInvListStorage.put(nodeId, new HashMap<>(invertedList));
-        invertedList.clear();
+        // Extract maximum weights for each term
+        for (InvertedListEntry invListEntry : invertedList.values()) {
+            double maxWeight = invListEntry.pl.stream()
+                    .mapToDouble(plEntry -> plEntry.weight)
+                    .max()
+                    .orElse(Double.NEGATIVE_INFINITY);
+
+            pseudoDoc.add(new WeightEntry(invListEntry.term, maxWeight));
+        }
+
+        // No need to create a new copy as we're not modifying the structure
+        // nodeInvListStorage.put(nodeId, new HashMap<>(invertedList));
 
         return pseudoDoc;
     }
 
 
-    // TODO MAKE THIS THE DEFUALT METHOD
-    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhance(int nodeId, int numOfClusters) {
-        load(nodeId);
+    // TODO MAKE THIS THE DEFAULT METHOD
+    /**
+     * Stores the inverted list for a node as a collection of cluster-specific pseudo-documents.
+     * Each pseudo-document contains the maximum weight for each term in that cluster.
+     *
+     * @param nodeId The ID of the node whose inverted list should be stored
+     * @return A list of cluster-specific pseudo-documents
+     */
+    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhance(int nodeId) {
+        HashMap<Integer, InvertedListEntry> invertedList = nodeInvListStorage.get(nodeId);
+
+        if (invertedList == null) {
+            logger.warn("Inverted list for nodeId {} not found during storeClusterEnhance operation.", nodeId);
+            return new ArrayList<>();
+        }
 
         // Pre-allocate with initialized ArrayLists to avoid nulls and set() calls
         ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(numberOfClusters);
@@ -91,14 +160,6 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
             double[] maxWeight = new double[numberOfClusters];
             Arrays.fill(maxWeight, Double.NEGATIVE_INFINITY);
 
-//            // Find max weights per cluster in a single pass
-//            for (PlEntry plEntry : invListEntry.pl) {
-//                int cluster = plEntry.cluster;
-//                if (plEntry.weight > maxWeight[cluster]) {
-//                    maxWeight[cluster] = plEntry.weight;
-//                }
-//            }
-
             // Find max weights per cluster in a single pass
             for (PlEntry plEntry : invListEntry.pl) {
                 int cluster = plEntry.cluster;
@@ -107,7 +168,8 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
                         maxWeight[cluster] = plEntry.weight;
                     }
                 } else {
-                    logger.warn("Invalid cluster index {} for documentId {} and term {} during storeClusterEnhance.", plEntry.cluster, plEntry.documentId, invListEntry.term);
+                    logger.warn("Invalid cluster index {} for documentId {} and term {} during storeClusterEnhance.",
+                               cluster, plEntry.documentId, invListEntry.term);
                 }
             }
 
@@ -120,242 +182,69 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
             }
         }
 
-        // Store and clear the inverted list
-        nodeInvListStorage.put(nodeId, new HashMap<>(invertedList));
-        invertedList.clear();
+        // No need to create a new copy as we're not modifying the structure
+        // nodeInvListStorage.put(nodeId, new HashMap<>(invertedList));
 
         return pseudoDoc;
     }
 
 
-    // TODO OLD ACCESING STATIC VARIABLES DELETE
-//    @Deprecated
-//    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhance(int nodeId) {
-//        load(nodeId);
-//
-//        // Pre-allocate with initialized ArrayLists to avoid nulls and set() calls
-//        ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(RTree.numOfClusters);
-//        for (int i = 0; i < RTree.numOfClusters; i++) {
-//            pseudoDoc.add(new ArrayList<>());
-//        }
-//
-//        // Process each term's inverted list
-//        for (InvertedListEntry invListEntry : invertedList.values()) {
-//            // Only allocate the array when needed
-//            double[] maxWeight = new double[RTree.numOfClusters];
-//            Arrays.fill(maxWeight, Double.NEGATIVE_INFINITY);
-//
-//            // Find max weights per cluster in a single pass
-//            for (PlEntry plEntry : invListEntry.pl) {
-//                int cluster = plEntry.cluster;
-//                if (plEntry.weight > maxWeight[cluster]) {
-//                    maxWeight[cluster] = plEntry.weight;
-//                }
-//            }
-//
-//            // Add non-empty entries to pseudoDoc
-//            int term = invListEntry.term;
-//            for (int j = 0; j < RTree.numOfClusters; j++) {
-//                if (maxWeight[j] > Double.NEGATIVE_INFINITY) {
-//                    pseudoDoc.get(j).add(new WeightEntry(term, maxWeight[j]));
-//                }
-//            }
-//        }
-//
-//        // Store and clear the inverted list
-//        nodeInvListStorage.put(nodeId, new HashMap<>(invertedList));
-//        invertedList.clear();
-//
-//        return pseudoDoc;
-//    }
-
-        // TODO ORIGINAL
-//    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhance(int nodeId) {
-//        ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(Collections.nCopies(RTree.numOfClusters, null));
-//
-//        for (int i = 0; i < RTree.numOfClusters; i++) {
-//            pseudoDoc.set(i, new ArrayList<>());
-//        }
-//
-//        load(nodeId);
-//
-//        for (InvertedListEntry invListEntry : invertedList.values()) {
-//            double[] maxWeight = new double[RTree.numOfClusters];
-//            Arrays.fill(maxWeight, Double.NEGATIVE_INFINITY);
-//
-//            for (PlEntry plEntry : invListEntry.pl) {
-//                maxWeight[plEntry.cluster] = Math.max(maxWeight[plEntry.cluster], plEntry.weight);
-//                logger.debug("Term: {} - DocID: {} - Cluster: {} - Weight: {}", invListEntry.term, plEntry.documentId, plEntry.cluster, plEntry.weight);
-//            }
-//
-//            for (int j = 0; j < maxWeight.length; j++) {
-//                if (maxWeight[j] != Double.NEGATIVE_INFINITY) {
-//                    WeightEntry weightEntry = new WeightEntry(invListEntry.term, maxWeight[j]);
-//                    pseudoDoc.get(j).add(weightEntry);
-//                }
-//            }
-//        }
-//
-//        nodeInvListStorage.put(nodeId, new HashMap<>(invertedList));
-//        invertedList.clear();
-//
-//        return pseudoDoc;
-//    }
-
-    // TODO ORIGINAL DELETE
-//    @Override
-//    @Deprecated
-//    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhanceDIRTree(int nodeId) {
-//        //ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(Collections.nCopies(RTreeEnhanced.numOfClusters, new ArrayList<>()));
-//
-//        // Create separate ArrayList instances for each cluster
-//        ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(RTreeEnhanced.numOfClusters);
-//        for (int i = 0; i < RTreeEnhanced.numOfClusters; i++) {
-//            pseudoDoc.add(new ArrayList<>());
-//        }
-//
-//        load(nodeId);
-//        logger.debug("DIR-tree nodeId: {}", nodeId);
-//
-//        for (InvertedListEntry invListEntry : invertedList.values()) {
-//            double[] maxWeight = new double[RTreeEnhanced.numOfClusters];
-//            Arrays.fill(maxWeight, Double.NEGATIVE_INFINITY);
-//
-//            for (PlEntry plEntry : invListEntry.pl) {
-//                maxWeight[plEntry.cluster] = Math.max(maxWeight[plEntry.cluster], plEntry.weight);
-//                logger.debug("ClusterDIR Term: {} - DocID: {} - Cluster: {} - Weight: {}", invListEntry.term, plEntry.documentId, plEntry.cluster, plEntry.weight);
-//            }
-//
-//            for (int j = 0; j < maxWeight.length; j++) {
-//                if (maxWeight[j] != Double.NEGATIVE_INFINITY) {
-//                    pseudoDoc.get(j).add(new WeightEntry(invListEntry.term, maxWeight[j]));
-//                }
-//            }
-//        }
-//
-//        nodeInvListStorage.put(nodeId, new HashMap<>(invertedList));
-//        invertedList.clear();
-//
-//        return pseudoDoc;
-//    }
-
-
-//    public ArrayList<ArrayList<WeightEntry>> storeClusterEnhanceDIRTree(int nodeId) {
-//        // Corrected initialization
-//        ArrayList<ArrayList<WeightEntry>> pseudoDoc = new ArrayList<>(RTreeEnhanced.numOfClusters);
-//        for (int i = 0; i < RTreeEnhanced.numOfClusters; i++) {
-//            pseudoDoc.add(new ArrayList<>());
-//        }
-//
-//        load(nodeId);
-//        logger.debug("DIR-tree nodeId: {}", nodeId);
-//
-//        for (InvertedListEntry invListEntry : invertedList.values()) {
-//            double[] maxWeight = new double[RTreeEnhanced.numOfClusters];
-//            Arrays.fill(maxWeight, Double.NEGATIVE_INFINITY);
-//
-//            for (PlEntry plEntry : invListEntry.pl) {
-//                // Ensure plEntry.cluster is within bounds [0, RTreeEnhanced.numOfClusters - 1]
-//                if (plEntry.cluster >= 0 && plEntry.cluster < RTreeEnhanced.numOfClusters) {
-//                    maxWeight[plEntry.cluster] = Math.max(maxWeight[plEntry.cluster], plEntry.weight);
-//                    logger.debug("ClusterDIR Term: {} - DocID: {} - Cluster: {} - Weight: {}", invListEntry.term, plEntry.documentId, plEntry.cluster, plEntry.weight);
-//                } else {
-//                    // Log or handle invalid cluster index
-//                    logger.warn("Invalid cluster index {} for documentId {} and term {}", plEntry.cluster, plEntry.documentId, invListEntry.term);
-//                }
-//            }
-//
-//            for (int j = 0; j < maxWeight.length; j++) {
-//                if (maxWeight[j] != Double.NEGATIVE_INFINITY) {
-//                    // Ensure pseudoDoc.get(j) is valid before adding
-//                    if (j < pseudoDoc.size()) {
-//                        pseudoDoc.get(j).add(new WeightEntry(invListEntry.term, maxWeight[j]));
-//                    }
-//                }
-//            }
-//        }
-//
-//        nodeInvListStorage.put(nodeId, new HashMap<>(invertedList));
-//        invertedList.clear();
-//
-//        return pseudoDoc;
-//    }
-
     /**
-     * Read the posting list of this keyword i.e. the documents which contains this keyword
-     */
-    @Override
-    public ArrayList<PlEntry> read(int keyword) {
-        InvertedListEntry invListEntry = invertedList.get(keyword);
-
-        if (invListEntry != null) {
-            return new ArrayList<>(invListEntry.pl);
-        } else {
-            return null;
-        }
-    }
-
-//    @Override
-//    public HashMap<Integer, Double> rankingSum(ArrayList<Integer> keywords) {
-//        HashMap<Integer, Double> filter = new HashMap<>();
-//
-//        for (Integer keyword : keywords) {
-//            ArrayList<PlEntry> docList = read(keyword);
-//            if (docList == null) {
-//                continue;
-//            }
-//            for (PlEntry ple : docList) {
-//                filter.merge(ple.documentId, ple.weight, Double::sum);
-//            }
-//        }
-//
-//        return filter;
-//    }
-
-    /**
-     * Optimized rankingSum that avoids copying posting lists.
-     */
+      * Calculates document scores based on a simple weighted sum of matching terms.
+      * This implementation is optimized to avoid unnecessary memory allocations by directly
+      * accessing posting lists. Each document's score is the sum of its term weights
+      * for all matching query terms.
+      *
+      * @param nodeId   ID of the node containing the inverted list to search
+      * @param keywords List of term IDs to search for in the inverted list
+      * @return A HashMap mapping document IDs to their accumulated scores
+      * @deprecated Use {@link #rankingSum(int, List, List)} instead which supports query term weights
+      */
     @Override
     @Deprecated
-    public HashMap<Integer, Double> rankingSum(ArrayList<Integer> keywords) {
-        HashMap<Integer, Double> filter = new HashMap<>();
-        if (this.invertedList == null) {
-            return filter;
+    public HashMap<Integer, Double> rankingSum(int nodeId, ArrayList<Integer> keywords) {
+        // Result map: document ID -> accumulated score
+        HashMap<Integer, Double> documentScores = new HashMap<>();
+
+        // Retrieve the inverted list for the given node
+        HashMap<Integer, InvertedListEntry> invertedList = nodeInvListStorage.get(nodeId);
+        if (invertedList == null) {
+            logger.debug("No inverted list found for node: {}", nodeId);
+            return documentScores;
         }
 
+        // Process each keyword and accumulate scores
         for (Integer keyword : keywords) {
-            InvertedListEntry invListEntry = this.invertedList.get(keyword);
+            InvertedListEntry invListEntry = invertedList.get(keyword);
             if (invListEntry == null || invListEntry.pl == null || invListEntry.pl.isEmpty()) {
                 continue;
             }
-            for (PlEntry ple : invListEntry.pl) { // Iterate directly
-                filter.merge(ple.documentId, ple.weight, Double::sum);
+
+            // For each document containing this keyword, add its weight to the score
+            for (PlEntry postingEntry : invListEntry.pl) {
+                documentScores.merge(postingEntry.documentId, postingEntry.weight, Double::sum);
             }
         }
-        return filter;
+        return documentScores;
     }
 
-//    @Override
-//    public HashMap<Integer, Double> rankingSum(List<Integer> keywords, List<Double> keywordWeights) {
-//        HashMap<Integer, Double> filter = new HashMap<>();
-//        for (int i = 0; i < keywords.size(); i++) {
-//            int keyword = keywords.get(i);
-//            double weight = keywordWeights.get(i);
-//            ArrayList<PlEntry> docList = read(keyword);
-//            if (docList == null) {
-//                continue;
-//            }
-//            for (PlEntry ple : docList) {
-//                filter.merge(ple.documentId, weight, Double::sum);
-//            }
-//        }
-//        return filter;
-//    }
 
+    /**
+      * Optimized rankingSum implementation that calculates weighted document scores.
+      * This method avoids copying posting lists for better memory efficiency and performance.
+      * It computes a weighted sum score for each document based on term occurrence and query weights.
+      *
+      * @param nodeId         ID of the node containing the inverted list to search in
+      * @param keywords       List of term IDs (integers) to search for in the inverted list
+      * @param keywordWeights List of weights for each keyword in the query, must match keywords list length
+      * @return A HashMap mapping document IDs to their accumulated scores, where each score is
+      *         the sum of (query term weight × document term weight) for all matching terms
+      */
     @Override
-    public HashMap<Integer, Double> rankingSum(List<Integer> keywords, List<Double> keywordWeights) {
+    public HashMap<Integer, Double> rankingSum(int nodeId, List<Integer> keywords, List<Double> keywordWeights) {
         HashMap<Integer, Double> filter = new HashMap<>();
-        if (this.invertedList == null) {
+        HashMap<Integer, InvertedListEntry> invertedList = nodeInvListStorage.get(nodeId);
+        if (invertedList == null) {
             return filter;
         }
 
@@ -363,7 +252,7 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
             int keyword = keywords.get(i);
             double weight = keywordWeights.get(i); // This is the query keyword's weight
 
-            InvertedListEntry invListEntry = this.invertedList.get(keyword);
+            InvertedListEntry invListEntry = invertedList.get(keyword);
             if (invListEntry == null || invListEntry.pl == null || invListEntry.pl.isEmpty()) {
                 continue;
             }
@@ -375,323 +264,114 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
         return filter;
     }
 
-    // TODO ORIGINAL
-//    @Override
-//    public HashMap<Integer, Double> rankingSumClusterEnhance(List<Integer> keywords, List<Double> keywordWeights) {
-//        HashMap<String, Double> filter = new HashMap<>();
-//        HashMap<Integer, Double> filterFinal = new HashMap<>();
-//
-//        for (int j = 0; j < keywords.size(); j++) {
-//            int word = keywords.get(j);
-//            double weight = keywordWeights.get(j);
-//
-//            ArrayList<PlEntry> doclist = read(word);
-//            if (doclist == null) {
-//                continue;
-//            }
-//
-//            for (PlEntry ple : doclist) {
-//                String key = ple.documentId + "," + ple.cluster;
-//                filter.merge(key, weight, Double::sum);
-//            }
-//        }
-//
-//        for (Map.Entry<String, Double> entry : filter.entrySet()) {
-//            String[] temp = entry.getKey().split(",");
-//            int id = Integer.parseInt(temp[0]);
-//            double value = entry.getValue();
-//
-//            filterFinal.merge(id, value, Math::max);
-//        }
-//
-//        return filterFinal;
-//    }
 
-    // TODO FIRST IMPROVEMENT
-//    @Override
-//    public HashMap<Integer, Double> rankingSumClusterEnhance(List<Integer> keywords, List<Double> keywordWeights) {
-//        HashMap<Integer, HashMap<Integer, Double>> filter = new HashMap<>();
-//        HashMap<Integer, Double> filterFinal = new HashMap<>();
-//
-//        for (int j = 0; j < keywords.size(); j++) {
-//            int word = keywords.get(j);
-//            double weight = keywordWeights.get(j);
-//
-//            ArrayList<PlEntry> doclist = read(word);
-//            if (doclist == null) {
-//                continue;
-//            }
-//
-//            for (PlEntry ple : doclist) {
-//                filter
-//                    .computeIfAbsent(ple.documentId, k -> new HashMap<>())
-//                    .merge(ple.cluster, weight, Double::sum);
-//            }
-//        }
-//
-//        for (Map.Entry<Integer, HashMap<Integer, Double>> entry : filter.entrySet()) {
-//            int docId = entry.getKey();
-//            double maxScore = entry.getValue().values().stream().mapToDouble(Double::doubleValue).max().orElse(0);
-//            filterFinal.put(docId, maxScore);
-//        }
-//
-//        return filterFinal;
-//    }
-
-
-    // TODO THIS IS INCORRECT
-//    @Override
-//    public HashMap<Integer, Double> rankingSumClusterEnhance(List<Integer> keywords, List<Double> keywordWeights) {
-//        // Use primitive arrays for performance
-//        double[][] clusterWeights = new double[keywords.size()][numberOfClusters];
-//        for (double[] row : clusterWeights) {
-//            Arrays.fill(row, Double.NEGATIVE_INFINITY);
-//        }
-//
-//        // Iterate over keywords and calculate weights
-//        for (int i = 0; i < keywords.size(); i++) {
-//            int keyword = keywords.get(i);
-//            double weight = keywordWeights.get(i);
-//
-//            ArrayList<PlEntry> docList = read(keyword);
-//            if (docList == null) {
-//                continue;
-//            }
-//
-//            for (PlEntry ple : docList) {
-//                int cluster = ple.cluster;
-//                clusterWeights[i][cluster] = Math.max(clusterWeights[i][cluster], weight);
-//            }
-//        }
-//
-//        // Aggregate maximum weights for each document
-//        HashMap<Integer, Double> filterFinal = new HashMap<>();
-//        for (int i = 0; i < clusterWeights.length; i++) {
-//            for (int cluster = 0; cluster < numberOfClusters; cluster++) {
-//                if (clusterWeights[i][cluster] > Double.NEGATIVE_INFINITY) {
-//                    filterFinal.merge(i, clusterWeights[i][cluster], Math::max);
-//                }
-//            }
-//        }
-//
-//        return filterFinal;
-//    }
-
-//    @Override
-//    public HashMap<Integer, Double> rankingSumClusterEnhance(List<Integer> keywords, List<Double> keywordWeights) {
-//        HashMap<Integer, HashMap<Integer, Double>> filterIntermediate = new HashMap<>();
-//        HashMap<Integer, Double> filterFinal = new HashMap<>();
-//
-//        for (int j = 0; j < keywords.size(); j++) {
-//            int word = keywords.get(j);
-//            double weight = keywordWeights.get(j);
-//
-//            ArrayList<PlEntry> doclist = read(word);
-//            if (doclist == null) {
-//                continue;
-//            }
-//
-//            for (PlEntry ple : doclist) {
-//                filterIntermediate
-//                    .computeIfAbsent(ple.documentId, k -> new HashMap<>())
-//                    .merge(ple.cluster, weight, Double::sum);
-//            }
-//        }
-//
-//        for (Map.Entry<Integer, HashMap<Integer, Double>> entry : filterIntermediate.entrySet()) {
-//            int docId = entry.getKey();
-//            double maxScore = 0.0;
-//            if (entry.getValue() != null && !entry.getValue().isEmpty()) {
-//                maxScore = entry.getValue().values().stream()
-//                            .mapToDouble(Double::doubleValue)
-//                            .max()
-//                            .orElse(0.0);
-//            }
-//            if (maxScore > 0) { // Only add documents with a positive score
-//                filterFinal.put(docId, maxScore);
-//            }
-//        }
-//
-//        return filterFinal;
-//    }
-
-//    @Override
-//    public HashMap<Integer, Double> rankingSumClusterEnhance(List<Integer> keywords, List<Double> keywordWeights) {
-//        HashMap<Integer, HashMap<Integer, Double>> filterIntermediate = new HashMap<>();
-//        HashMap<Integer, Double> filterFinal = new HashMap<>();
-//
-//        // If this.invertedList is null, it means the data for the current node context
-//        // was not loaded (e.g., node ID not found in nodeInvListStorage).
-//        // In this case, no results can be generated.
-//        if (this.invertedList == null) {
-//            // Optionally log a warning: logger.warn("Inverted list is null for rankingSumClusterEnhance. Node data might not have been loaded.");
-//            return filterFinal; // Return an empty map
-//        }
-//
-//        for (int j = 0; j < keywords.size(); j++) {
-//            int word = keywords.get(j);
-//            double weight = keywordWeights.get(j);
-//
-//            // Directly access the InvertedListEntry from the loaded invertedList for the current node.
-//            InvertedListEntry invListEntry = this.invertedList.get(word);
-//
-//            // Proceed only if the keyword exists and has a non-empty posting list.
-//            if (invListEntry == null || invListEntry.pl == null || invListEntry.pl.isEmpty()) {
-//                continue;
-//            }
-//
-//            // Iterate directly over the PlEntry list within InvertedListEntry, avoiding a copy.
-//            for (PlEntry ple : invListEntry.pl) {
-//                filterIntermediate
-//                    .computeIfAbsent(ple.documentId, k -> new HashMap<>())
-//                    .merge(ple.cluster, weight, Double::sum);
-//            }
-//        }
-//
-//        for (Map.Entry<Integer, HashMap<Integer, Double>> entry : filterIntermediate.entrySet()) {
-//            int docId = entry.getKey();
-//            HashMap<Integer, Double> clusterScores = entry.getValue(); // Guaranteed non-null by computeIfAbsent
-//            double maxScore = 0.0;
-//
-//            if (clusterScores != null && !clusterScores.isEmpty()) { // Check if map is not empty
-//                maxScore = clusterScores.values().stream()
-//                            .mapToDouble(Double::doubleValue)
-//                            .max()
-//                            .orElse(0.0); // Handles empty stream case, though guarded by !isEmpty()
-//            }
-//
-//            if (maxScore > 0) { // Only add documents with a positive score
-//                filterFinal.put(docId, maxScore);
-//            }
-//        }
-//
-//        return filterFinal;
-//    }
-
-    // TODO RESTORE FROM HERE
+    /**
+       * Enhanced `rankingSum` that considers document clusters for scoring.
+       * Calculates weighted document scores while taking into account cluster assignments.
+       * <p>
+       * For each document:
+       * <ol>
+       *   <li>Computes separate scores for each cluster the document belongs to.</li>
+       *   <li>Returns the maximum score across all clusters as the final score.</li>
+       *   <li>Falls back to standard `rankingSum` if {@code numberOfClusters <= 0}.</li>
+       * </ol>
+       *
+       * @param nodeId         the ID of the node containing the inverted list to search in
+       * @param keywords       the list of term IDs (integers) to search for in the inverted list
+       * @param keywordWeights the list of weights for the query terms, must match keywords list length
+       * @return a {@link HashMap} mapping document IDs to their maximum scores across all clusters,
+       *         where each score represents the highest weighted sum of matching terms in any cluster
+       * @see #rankingSum(int, List, List) for the non-cluster-aware version
+       */
     @Override
-    public HashMap<Integer, Double> rankingSumClusterEnhance(List<Integer> keywords, List<Double> keywordWeights) {
+    public HashMap<Integer, Double> rankingSumClusterEnhance(int nodeId, List<Integer> keywords, List<Double> keywordWeights) {
         HashMap<Integer, Double> filterFinal = new HashMap<>();
-        if (this.invertedList == null) {
+        HashMap<Integer, InvertedListEntry> invertedList = nodeInvListStorage.get(nodeId);
+        if (invertedList == null) {
             return filterFinal;
         }
 
-        // Use array-based approach if numberOfClusters is positive and reasonably small
-        if (this.numberOfClusters > 0) {
-            // Stores docId -> array_of_scores_per_cluster
-            HashMap<Integer, double[]> docClusterScores = new HashMap<>();
-
-            for (int j = 0; j < keywords.size(); j++) {
-                int word = keywords.get(j);
-                double keywordQueryWeight = keywordWeights.get(j);
-
-                InvertedListEntry invListEntry = this.invertedList.get(word);
-                if (invListEntry == null || invListEntry.pl == null || invListEntry.pl.isEmpty()) {
-                    continue;
-                }
-
-                for (PlEntry ple : invListEntry.pl) {
-                    if (ple.cluster < 0 || ple.cluster >= this.numberOfClusters) {
-                        logger.warn("Invalid cluster ID {} for document {}, term {}. Skipping entry.", ple.cluster, ple.documentId, word);
-                        continue;
-                    }
-                    double[] scoresForDoc = docClusterScores.computeIfAbsent(ple.documentId, k -> new double[this.numberOfClusters]);
-                    scoresForDoc[ple.cluster] += keywordQueryWeight;
-                }
-            }
-
-            for (Map.Entry<Integer, double[]> entry : docClusterScores.entrySet()) {
-                int docId = entry.getKey();
-                double[] scores = entry.getValue();
-                double maxScore = 0.0;
-                for (double score : scores) {
-                    if (score > maxScore) {
-                        maxScore = score;
-                    }
-                }
-                if (maxScore > 0) {
-                    filterFinal.put(docId, maxScore);
-                }
-            }
-        } else { // Fallback to original logic if numberOfClusters is not set (or handle as error)
-            logger.warn("rankingSumClusterEnhance called with numberOfClusters <= 0. Using non-optimal map-based approach.");
-            // This is the previous map-based logic, kept as a fallback.
-            HashMap<Integer, HashMap<Integer, Double>> filterIntermediate = new HashMap<>();
-            for (int j = 0; j < keywords.size(); j++) {
-                int word = keywords.get(j);
-                double weight = keywordWeights.get(j);
-                InvertedListEntry invListEntry = this.invertedList.get(word);
-                if (invListEntry == null || invListEntry.pl == null || invListEntry.pl.isEmpty()) {
-                    continue;
-                }
-                for (PlEntry ple : invListEntry.pl) {
-                    filterIntermediate
-                            .computeIfAbsent(ple.documentId, k -> new HashMap<>())
-                            .merge(ple.cluster, weight, Double::sum);
-                }
-            }
-            for (Map.Entry<Integer, HashMap<Integer, Double>> entry : filterIntermediate.entrySet()) {
-                int docId = entry.getKey();
-                HashMap<Integer, Double> clusterScores = entry.getValue();
-                double maxScore = 0.0;
-                if (clusterScores != null && !clusterScores.isEmpty()) {
-                    maxScore = clusterScores.values().stream()
-                            .mapToDouble(Double::doubleValue)
-                            .max()
-                            .orElse(0.0);
-                }
-                if (maxScore > 0) {
-                    filterFinal.put(docId, maxScore);
-                }
-            }
-        }
-        return filterFinal;
-    }
-
-
-
-//    @Override
-//    public HashMap<Integer, Integer> booleanFilter(int treeId, ArrayList<Integer> keywords) {
-//        HashMap<Integer, Integer> filter = new HashMap<>();
-//
-//        load(treeId);
-//
-//        for (int word : keywords) {
-//            ArrayList<PlEntry> doclist = read(word);
-//            if (doclist == null) {
-//                continue;
-//            }
-//
-//            for (PlEntry ple : doclist) {
-//                filter.merge(ple.documentId, 1, Integer::sum);
-//            }
-//        }
-//        return filter;
-//    }
-
-    @Override
-    public HashMap<Integer, Integer> booleanFilter(int treeId, ArrayList<Integer> keywords) {
-        HashMap<Integer, Integer> filter = new HashMap<>();
-
-        load(treeId); // Loads data into this.invertedList
-        if (this.invertedList == null) { // Check if load was successful
-            logger.warn("Inverted list for treeId {} not found in booleanFilter.", treeId);
-            return filter;
+        // If numberOfClusters is not positive, use standard rankingSum as fallback
+        if (this.numberOfClusters <= 0) {
+            logger.warn("rankingSumClusterEnhance called with numberOfClusters <= 0. Falling back to standard rankingSum.");
+            return rankingSum(nodeId, keywords, keywordWeights);
         }
 
+        // Stores docId -> array_of_scores_per_cluster
+        HashMap<Integer, double[]> docClusterScores = new HashMap<>();
 
-        for (int word : keywords) {
-            InvertedListEntry invListEntry = this.invertedList.get(word); // Use loaded list
+        // Process each keyword
+        for (int j = 0; j < keywords.size(); j++) {
+            int word = keywords.get(j);
+            double keywordQueryWeight = keywordWeights.get(j);
+
+            InvertedListEntry invListEntry = invertedList.get(word);
             if (invListEntry == null || invListEntry.pl == null || invListEntry.pl.isEmpty()) {
                 continue;
             }
 
+            // Process each posting list entry for this keyword
             for (PlEntry ple : invListEntry.pl) {
-                filter.merge(ple.documentId, 1, Integer::sum);
+                if (ple.cluster < 0 || ple.cluster >= this.numberOfClusters) {
+                    logger.warn("Invalid cluster ID {} for document {}, term {}. Skipping entry.",
+                               ple.cluster, ple.documentId, word);
+                    continue;
+                }
+                // Add score to the appropriate cluster for this document
+                double[] scoresForDoc = docClusterScores.computeIfAbsent(ple.documentId,
+                                                                        k -> new double[this.numberOfClusters]);
+                scoresForDoc[ple.cluster] += keywordQueryWeight;
             }
         }
-        return filter;
+
+        // Find the maximum score across clusters for each document
+        for (Map.Entry<Integer, double[]> entry : docClusterScores.entrySet()) {
+            int docId = entry.getKey();
+            double[] scores = entry.getValue();
+            double maxScore = Arrays.stream(scores).max().orElse(0.0);
+
+            if (maxScore > 0) {
+                filterFinal.put(docId, maxScore);
+            }
+        }
+
+        return filterFinal;
     }
+
+
+    /**
+     * Performs boolean filtering on documents in a specified node using a list of keywords.
+     * For each document containing any of the keywords, the method counts how many
+     * of the requested keywords appear in that document.
+     *
+     * @param nodeId   ID of the node containing the inverted list
+     * @param keywords List of term IDs to search for
+     * @return A map where keys are document IDs and values are the count of matched keywords
+     */
+    @Override
+    public HashMap<Integer, Integer> booleanFilter(int nodeId, ArrayList<Integer> keywords) {
+        HashMap<Integer, Integer> matchCounts = new HashMap<>();
+
+        HashMap<Integer, InvertedListEntry> invertedList = nodeInvListStorage.get(nodeId);
+        if (invertedList == null) {
+            logger.warn("Inverted list for nodeId {} not found in booleanFilter.", nodeId);
+            return matchCounts;
+        }
+
+        for (int termId : keywords) {
+            InvertedListEntry invListEntry = invertedList.get(termId);
+            if (invListEntry == null || invListEntry.pl == null || invListEntry.pl.isEmpty()) {
+                continue;
+            }
+
+            for (PlEntry postingEntry : invListEntry.pl) {
+                matchCounts.merge(postingEntry.documentId, 1, Integer::sum);
+            }
+        }
+
+        return matchCounts;
+    }
+
 
     // TODO TESTING
     public int getTotalDocuments() {
