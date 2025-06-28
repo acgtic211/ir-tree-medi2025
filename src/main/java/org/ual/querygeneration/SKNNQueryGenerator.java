@@ -1,6 +1,7 @@
 package org.ual.querygeneration;
 
 import org.ual.query.Query;
+import org.ual.querytype.SKJoinQuery;
 import org.ual.querytype.SKNNQuery;
 import org.ual.spatialindex.parameters.DatasetParameters;
 import org.ual.spatialindex.spatialindex.Point;
@@ -112,5 +113,40 @@ public class SKNNQueryGenerator extends QueryGenerator {
         }
 
         return brQueries;
+    }
+
+    // TODO: Check if this is correct
+    public List<SKJoinQuery> generateJoinSKQueries(int numQueries, int numberOfKeywords, double querySpaceAreaPercentage, double keywordSpaceSizePercentage/*, float spatialThreshold, float textualThreshold*/) {
+        resetRandomSeed();
+        List<SKJoinQuery> tkQueries = new ArrayList<>();
+
+        // Generate QueryID, Point(X, Y) and List<Int> Keywords
+        for (int queryId = 0; queryId < numQueries; queryId++) {
+            double latitudeSpan = (parameters.latitudeEnd - parameters.latitudeStart) * Math.sqrt(querySpaceAreaPercentage / 100);
+            double longitudeSpan = (parameters.longitudeEnd - parameters.longitudeStart) * Math.sqrt(querySpaceAreaPercentage / 100);
+
+            double centroidLatitude = parameters.latitudeStart + RANDOM.nextDouble() * (parameters.latitudeEnd - parameters.latitudeStart);
+            double centroidLongitude = parameters.longitudeStart + RANDOM.nextDouble() * (parameters.longitudeEnd - parameters.longitudeStart);
+
+            int keywordSpaceSpan = (int) Math.ceil(parameters.uniqueKeywords * keywordSpaceSizePercentage / 100.0);   // Added Math.ceil to fix rounding issue to 0
+            int keywordSpaceMiddle = RANDOM.nextInt(parameters.uniqueKeywords - keywordSpaceSpan + 1);
+
+            //double queryWeight = 1.0;
+            // TODO: Check creation method
+            //Query query = createKWQuery(queryId, queryWeight, numberOfKeywords, keywordSpaceMiddle, keywordSpaceSpan, centroidLatitude, centroidLongitude, latitudeSpan, longitudeSpan);
+            Query query = createTopKQuery(queryId, numberOfKeywords, keywordSpaceMiddle, keywordSpaceSpan, centroidLatitude,
+                    centroidLongitude, latitudeSpan, longitudeSpan, parameters.topkWords);
+
+            // Test
+//            query.keywords.clear();
+//            query.keywords.add(1);
+
+//            SKNNQuery tkQuery = new SKNNQuery(queryId);
+//            tkQuery.setKNNKQuery(query);
+            SKJoinQuery joinQuery = new SKJoinQuery(query);
+            tkQueries.add(joinQuery);
+        }
+
+        return tkQueries;
     }
 }
