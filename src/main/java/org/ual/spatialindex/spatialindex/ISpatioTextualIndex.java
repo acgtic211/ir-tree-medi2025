@@ -2,6 +2,7 @@ package org.ual.spatialindex.spatialindex;
 
 import org.ual.documentindex.IDocumentIndex;
 import org.ual.querytype.AggregateSKNNQuery;
+import org.ual.querytype.SKJoinQuery;
 import org.ual.querytype.SKNNQuery;
 
 import java.util.List;
@@ -19,4 +20,9 @@ public interface ISpatioTextualIndex {
     List<SKNNQuery.Result> topkKnnQuery(IDocumentIndex invertedFile, SKNNQuery query, int topk);
 
     int getVisitedNodes();
+
+    List<SKJoinQuery.Result> selfJoinSKQueryTestIter1(IDocumentIndex textualIndex, SKJoinQuery query, float spatialDistance, float textualSimilarity);
+
+    List<SKJoinQuery.Result> selfJoinSKQueryTestIter2(IDocumentIndex textualIndex, SKJoinQuery q, float spatialDistance, float textualSimilarity);
+
 }
