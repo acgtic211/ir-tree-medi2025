@@ -2,6 +2,7 @@ package org.ual.utils.stats;
 
 import org.ual.utils.ResultQueryCost;
 import org.ual.utils.ResultQueryParameter;
+import org.ual.utils.main.QueryLogic;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,10 @@ public class QueryStats {
     // Radius
     public List<QueryStatsData> radii;
 
+    public List<QueryStatsData> spatialDistance;
+
+    public List<QueryStatsData> textualSimilarity;
+
     public QueryStats(String queryName) {
         this.queryName = queryName;
 
@@ -45,6 +50,8 @@ public class QueryStats {
         topks = new ArrayList<>();
         alphas = new ArrayList<>();
         radii = new ArrayList<>();
+        spatialDistance = new ArrayList<>();
+        textualSimilarity = new ArrayList<>();
     }
 
 //    public QueryStats() {

@@ -7,6 +7,7 @@ import org.ual.algorithm.aggregator.IAggregator;
 import org.ual.querygeneration.AggregateSKNNQueryGenerator;
 import org.ual.querygeneration.SKNNQueryGenerator;
 import org.ual.querytype.AggregateSKNNQuery;
+import org.ual.querytype.SKJoinQuery;
 import org.ual.querytype.SKNNQuery;
 import org.ual.spatialindex.parameters.DatasetParameters;
 import org.ual.spatialindex.spatialindex.Cost;
@@ -45,6 +46,13 @@ public class QueryLogic {
     double alphaDefault;
     float[] radius;
     float radiusDefault;
+
+    // JOIN parameters
+    float[] spatialDistances;
+    float spatialDistanceDefault;
+    float[] textualSimilarities;
+    float textualSimilarityDefault;
+
     int numberOfQueries;
     private boolean writeQueriesToDisk;
 
@@ -109,6 +117,25 @@ public class QueryLogic {
         this.radiusDefault = radiusDefault;
         this.numberOfQueries = numberOfQueries;
     }
+
+    // TODO - Add methods to set individual parameters to test JOIN queries
+    public void setSpatialDistances(float[] spatialDistances) {
+        this.spatialDistances = spatialDistances;
+    }
+
+    public void setSpatialDistanceDefault(float spatialDistanceDefault) {
+        this.spatialDistanceDefault = spatialDistanceDefault;
+    }
+
+    public void setTextualSimilarities(float[] textualSimilarities) {
+        this.textualSimilarities = textualSimilarities;
+    }
+
+    public void setTextualSimilarityDefault(float textualSimilarityDefault) {
+        this.textualSimilarityDefault = textualSimilarityDefault;
+    }
+
+
 
     public void processAggregateQuery(AggregateQueryType[] aggregateQueryTypes, ArrayList<QueryType> queryTypes, IAggregator aggregator) {
         logger.info("Processing and Evaluating Aggregate Queries:");
@@ -497,6 +524,110 @@ public class QueryLogic {
         this.statisticsLogic.globalQueryResults = globalQueryResults;
     }
 
+    public void processJoinQuery(JoinQueryType[] joinQueryTypes, ArrayList<QueryType> queryTypes) {
+        logger.info("Processing and Evaluating JOIN Queries:");
+        long startTime = System.nanoTime();
+
+        for (JoinQueryType joinQry : joinQueryTypes) {
+            logger.info("Processing join query: {}", joinQry);
+            QueryStats queryStats = new QueryStats(joinQry.toString());
+            for (QueryType qryType : queryTypes) {
+                logger.info("\t ...based on {}", qryType);
+                QueryStatsData qryData;
+                switch (qryType) {
+                    case SpatialDistance:
+                        for (float d : spatialDistances) {
+                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, querySpaceAreaPercentageDefault, keywordSpaceSizePercentageDefault, textualSimilarityDefault, d);
+                            qryData.value = String.valueOf(d);
+                            queryStats.spatialDistance.add(qryData);
+                        }
+                        break;
+                    case NumberOfKeywords:
+                        for (int nkey : numberOfKeywords) {
+                            qryData = evaluateJoinQuery(joinQry, qryType, nkey, querySpaceAreaPercentageDefault, keywordSpaceSizePercentageDefault, textualSimilarityDefault, spatialDistanceDefault);
+                            qryData.value = String.valueOf(nkey);
+                            queryStats.numKeywords.add(qryData);
+                        }
+                        break;
+                    case SpaceAreaPercentage:
+                        for (double area : querySpaceAreaPercentages) {
+                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, area, keywordSpaceSizePercentageDefault, textualSimilarityDefault, spatialDistanceDefault);
+                            qryData.value = String.valueOf(area);
+                            queryStats.querySpaceAreas.add(qryData);
+                        }
+                        break;
+                    case KeywordSpaceSizePercentage:
+                        for (int space : keywordSpaceSizePercentages) {
+                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, querySpaceAreaPercentageDefault, space, textualSimilarityDefault, spatialDistanceDefault);
+                            qryData.value = String.valueOf(space);
+                            queryStats.keyboardSpaceSizes.add(qryData);
+                        }
+                        break;
+                    case TextualSimilarity:
+                        for (float ts : textualSimilarities) {
+                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, querySpaceAreaPercentageDefault, keywordSpaceSizePercentageDefault, ts, spatialDistanceDefault);
+                            qryData.value = String.valueOf(ts);
+                            queryStats.textualSimilarity.add(qryData);
+                        }
+                        break;
+                    default:
+                        logger.warn("Unsupported query type: {}", qryType);
+                        break;
+                }
+            }
+            statisticsLogic.queriesStats.put(joinQry.toString(), queryStats);
+        }
+        long endTime = System.nanoTime();
+        double totalTime = (endTime - startTime) / 1_000_000.0;
+        logger.info("All join queries done in {} ms", totalTime);
+    }
+
+    public QueryStatsData evaluateJoinQuery(JoinQueryType joinQueryType, QueryType queryType, int numberOfKeywords, double querySpaceAreaPercentage,
+                                                double keywordSpacePercentage, float textualSimilarity, float spatialDistance) {
+        QueryStatsData statsData = new QueryStatsData();
+        statsData.queryType = queryType.toString();
+
+        QueryResultWriter resultWriter = new QueryResultWriter();
+        ISpatioTextualIndex tree = (ISpatioTextualIndex) IndexLogic.spatialIndex;
+        SKNNQueryGenerator queryGenerator = new SKNNQueryGenerator(ramdomSeed, parameters);
+
+        long startTime = System.nanoTime();
+
+        if (joinQueryType == JoinQueryType.STSJ) {
+            List<SKJoinQuery> queries = queryGenerator.generateJoinSKQueries(numberOfQueries, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);
+            for (SKJoinQuery q : queries) {
+                List<SKJoinQuery.Result> results = tree.selfJoinSKQueryTestIter2(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity);
+                if (writeQueriesToDisk) {
+                    resultWriter.writeSKJOINResult(results);
+                }
+            }
+        }
+
+        long endTime = System.nanoTime();
+        double totalTime = (endTime - startTime) / 1_000_000.0;
+        double averageTime = totalTime / numberOfQueries;
+        double averageNodesVisited = tree.getVisitedNodes() * 1.0 / numberOfQueries;
+
+        if (writeQueriesToDisk) {
+            String prefix = "[" + joinQueryType + "][" + queryType + "]";
+            resultWriter.write(prefix + " Average nodes visited: " + averageNodesVisited, true);
+            resultWriter.write(prefix + " Total time millisecond: " + totalTime, true);
+            resultWriter.writeLineSeparator();
+            resultWriter.writeToDisk(resultsDirectoryPath, prefix);
+        }
+
+        logger.printf(Level.INFO, "TotalTime=%.4fms avgT=%.4fms avgNodes=%.2f", totalTime, averageTime, averageNodesVisited);
+
+        statsData.totalTime = totalTime;
+        statsData.averageTime = averageTime;
+        statsData.averageNodesVisited = averageNodesVisited;
+
+        return statsData;
+    }
+
+
+
+
     private static class CostAccumulator {
         double totalCost = 0;
         double spatialCost = 0;
@@ -515,7 +646,7 @@ public class QueryLogic {
     }
 
     public enum QueryType {
-        GroupSize, Percentage, NumberOfKeywords, SpaceAreaPercentage, KeywordSpaceSizePercentage, TopK, Alpha, Radius, Defaults
+        GroupSize, Percentage, NumberOfKeywords, SpaceAreaPercentage, KeywordSpaceSizePercentage, TopK, Alpha, Radius, SpatialDistance, TextualSimilarity, Defaults
     }
 
     public enum AggregateQueryType {
@@ -531,6 +662,6 @@ public class QueryLogic {
     }
 
     public enum JoinQueryType {
-        // No members
+        STSJ
     }
 }

@@ -3,6 +3,7 @@ package org.ual.utils.io;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.ual.querytype.AggregateSKNNQuery;
+import org.ual.querytype.SKJoinQuery;
 import org.ual.querytype.SKNNQuery;
 import java.io.BufferedWriter;
 import java.io.FileWriter;
@@ -39,6 +40,16 @@ public class QueryResultWriter {
         stringBuilder.append("\n");
     }
 
+    public void writeSKJOINResult(List<SKJoinQuery.Result> results) {
+        stringBuilder.append("Query ").append(queryCount).append("\n");
+        for (SKJoinQuery.Result result : results) {
+            stringBuilder.append(String.format("ID1: %d, ID2: %d - SpatialCost: %.3f - TextualCost: %.3f - CombineCost: %.3f\n",
+                    result.getPairId1(), result.getPairId2(), result.spatialCost, result.textualCost, result.combineCost));
+        }
+            queryCount++;
+            stringBuilder.append("\n");
+    }
+
 
     public void writeLineSeparator() {
         stringBuilder.append("====================================================\n");
@@ -73,4 +84,6 @@ public class QueryResultWriter {
 //            logger.error("Fail to write queries", e);
 //        }
     }
+
+
 }

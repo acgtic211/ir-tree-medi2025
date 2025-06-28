@@ -82,7 +82,8 @@ public class OldMain {
     enum QueryTypeGroup {
         AGGREGATE,
         RANGE,
-        KNN
+        KNN,
+        JOIN
     }
     static QueryTypeGroup selectedQueryTypeGroup;
 
@@ -102,7 +103,9 @@ public class OldMain {
             QueryLogic.RangeQueryType.BRSK };
 
     // Specify join query types to use
-    // TODO implement JOIN
+    static QueryLogic.JoinQueryType[] joinQueryTypes = {
+            QueryLogic.JoinQueryType.STSJ
+    };
 
     enum QueryParameters {
         GroupSize,
@@ -113,6 +116,8 @@ public class OldMain {
         TopK,
         Alpha,
         Radius,
+        SpatialDistance,
+        TextualSimilarity,
         All
     }
     static QueryParameters selectedQueryParameter;
@@ -140,6 +145,14 @@ public class OldMain {
     static float[] radius = {1f, 2f, 5f, 10f, 20f};
     //static float[] radius = {1f, 2f, 4f, 6f, 8f, 10f, 12f, 14f, 16f, 18f, 20f, 40f, 60f, 80f, 100f, 120f};
     static float radiusDefault = 10f;
+
+    // TODO JOIN variables
+    //static float[] spatialDistance = {1f, 2f, 5f, 10f, 20f};
+    static float[] spatialDistance = {0.001f, 0.005f, 0.01f, 0.05f, 0.1f};
+    //static float spatialDistanceDefault = 10f;
+    static float spatialDistanceDefault = 0.01f;
+    static float[] textualSimilarity = {0.1f, 0.3f, 0.5f, 0.7f, 0.9f};
+    static float textualSimilarityDefault = 0.5f;
 
     static ResultQueryTotal globalQueryResults;
 
@@ -229,6 +242,12 @@ public class OldMain {
                 querySpaceAreaPercentages, querySpaceAreaPercentageDefault, keywordSpaceSizePercentages, keywordSpaceSizePercentageDefault, topks, topkDefault,
                 alphas, alphaDefault, radius, radiusDefault, numberOfQueries);
 
+        //TODO Set join query parameters
+        queryLogic.setSpatialDistances(spatialDistance);
+        queryLogic.setSpatialDistanceDefault(spatialDistanceDefault);
+        queryLogic.setTextualSimilarities(textualSimilarity);
+        queryLogic.setTextualSimilarityDefault(textualSimilarityDefault);
+
 //        // TEST
 //        queryLogic.processKnnQuery(new QueryLogic.KnnQueryType[]{QueryLogic.KnnQueryType.BkSK});
 
@@ -300,6 +319,27 @@ public class OldMain {
                 // Process aggregate queries
                 for(int i = 0; i < numIterations; i++) {
                     queryLogic.processKnnQuery(knnQueryTypes, queryTypes);
+                    queryLogic.printStats();
+                }
+            }
+
+
+            // ****************************************************** //
+            //                         JOIN                           //
+            // ****************************************************** //
+            if (selectedQueryTypeGroup == QueryTypeGroup.JOIN) {
+                // Query generation and evaluation
+                // Result set
+                globalQueryResults = new ResultQueryTotal("JOIN");
+                queryLogic.setQueryResults(globalQueryResults);
+
+                // Launch Query Menu
+                ArrayList<QueryLogic.QueryType> queryTypes = new ArrayList<>(7);
+                chooseJoinQueryTypeMenu(queryTypes);
+
+                // Process aggregate queries
+                for(int i = 0; i < numIterations; i++) {
+                    queryLogic.processJoinQuery(joinQueryTypes, queryTypes);
                     queryLogic.printStats();
                 }
             }
@@ -504,6 +544,7 @@ public class OldMain {
         System.out.println("\t1 - Aggregate SK");
         System.out.println("\t2 - Range SK");
         System.out.println("\t3 - Knn SK");
+        System.out.println("\t4 - JOIN SK");
         System.out.println("\t");
         System.out.println("\t0 - Quit");
         System.out.println("-------------------------\n");
@@ -523,6 +564,9 @@ public class OldMain {
                 break;
             case 3:
                 selectedQueryTypeGroup = QueryTypeGroup.KNN;
+                break;
+            case 4:
+                selectedQueryTypeGroup = QueryTypeGroup.JOIN;
                 break;
             default:
                 logger.error("Wrong Spatial Query type selected. Exiting...");
@@ -744,6 +788,64 @@ public class OldMain {
         }
         logger.info("Query parameter selected for KNN: {}", selectedQueryParameter.toString());
     }
+
+
+    public static void chooseJoinQueryTypeMenu(ArrayList<QueryLogic.QueryType> queryTypes) {
+        System.out.println("\nChoose query parameter for JOIN Query");
+        System.out.println("-------------------------\n");
+        System.out.println("\t1 - Number of Keywords");
+        System.out.println("\t2 - Space Area Percentage");
+        System.out.println("\t3 - Keyword Space Size Percentage");
+        System.out.println("\t4 - Spatial Distance");
+        System.out.println("\t5 - Textual Similarity");
+        System.out.println("\t");
+        System.out.println("\t6 - Run All Queries");
+        System.out.println("\t");
+        System.out.println("\t0 - Quit");
+        System.out.println("-------------------------\n");
+
+        // Start Simple Menu
+        Scanner input = new Scanner(System.in);
+
+        // Aggregator selection
+        int selection = input.nextInt();
+
+        switch (selection) {
+            case 1:
+                queryTypes.add(QueryLogic.QueryType.NumberOfKeywords);
+                selectedQueryParameter = QueryParameters.NumberOfKeywords;
+                break;
+            case 2:
+                queryTypes.add(QueryLogic.QueryType.SpaceAreaPercentage);
+                selectedQueryParameter = QueryParameters.SpaceAreaPercentage;
+                break;
+            case 3:
+                queryTypes.add(QueryLogic.QueryType.KeywordSpaceSizePercentage);
+                selectedQueryParameter = QueryParameters.KeywordSpaceSizePercentage;
+                break;
+            case 4:
+                queryTypes.add(QueryLogic.QueryType.SpatialDistance);
+                selectedQueryParameter = QueryParameters.SpatialDistance;
+                break;
+            case 5:
+                queryTypes.add(QueryLogic.QueryType.TextualSimilarity);
+                selectedQueryParameter = QueryParameters.TextualSimilarity;
+                break;
+            case 6:
+                queryTypes.add(QueryLogic.QueryType.NumberOfKeywords);
+                queryTypes.add(QueryLogic.QueryType.SpaceAreaPercentage);
+                queryTypes.add(QueryLogic.QueryType.KeywordSpaceSizePercentage);
+                queryTypes.add(QueryLogic.QueryType.Radius);
+                queryTypes.add(QueryLogic.QueryType.Alpha);
+                selectedQueryParameter = QueryParameters.All;
+                break;
+            default:
+                logger.error("Wrong query parameter selected for range queries. Exiting...");
+                System.exit(0);
+        }
+        logger.info("Query parameter selected for Range: {}", selectedQueryParameter.toString());
+    }
+
 
     private static int chooseNumberIterationsMenu() {
         System.out.println("\nInsert number of iterations: ");
