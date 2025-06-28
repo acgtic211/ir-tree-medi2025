@@ -1098,7 +1098,8 @@ public abstract class BaseRTree implements ISpatialIndex {
                 continue;
             }
 
-            int childIndex2Start = (id1 == id2) ? childIndex1 : 0;
+            // Start childIndex2 from childIndex1 if same node to avoid duplicate comparisons
+            //int childIndex2Start = (id1 == id2) ? childIndex1 + 1 : 0;
             for (int childIndex2 = 0; childIndex2 < node2.getChildrenCount(); ++childIndex2) {
                 // Skip if second child doesn't intersect with query region or first child
                 if (!queryRegion.intersects(node2.dataMBRs[childIndex2]) ||
@@ -1110,16 +1111,11 @@ public abstract class BaseRTree implements ISpatialIndex {
                     // Verify both nodes are at the same level
                     assert node2.getLevel() == 0 : "Both nodes should be leaves in self-join.";
 
-                    // Skip self-comparison at leaf level.
-                    if (id1 == id2 && childIndex1 == childIndex2) {
-                        continue;
-                    }
-
                     int dataId1 = node1.getChildIdentifier(childIndex1);
                     int dataId2 = node2.getChildIdentifier(childIndex2);
 
                     // Process pairs only once (avoid duplicates and self-pairs)
-                    if (dataId1 < dataId2) {
+                    if (dataId1 < dataId2) {// ||  (id1 != id2 && dataId1 != dataId2)) {
                         ArrayList<IData> pair = new ArrayList<>(2);
                         pair.add(new Data(node1.nodeData, node1.dataMBRs[childIndex1], dataId1));
                         pair.add(new Data(node2.nodeData, node2.dataMBRs[childIndex2], dataId2));
@@ -1189,7 +1185,7 @@ public abstract class BaseRTree implements ISpatialIndex {
                 continue;
             }
 
-            int childIndex2Start = (id1 == id2) ? childIndex1 : 0; //TODO TEST
+            //int childIndex2Start = (id1 == id2) ? childIndex1 : 0; //TODO TEST
             for (int childIndex2 = 0; childIndex2 < node2.getChildrenCount(); ++childIndex2) {
                 // Skip if second child is too far from query region or first child
                 if (queryRegion.getMinimumDistance(node2.dataMBRs[childIndex2]) > maxDistance ||

@@ -128,16 +128,52 @@ public abstract class BaseNode implements INode {
     //================================== Spatial Data Methods ==================================
     //==========================================================================================
 
+    /**
+       * Returns a defensive copy of this node's Minimum Bounding Rectangle (MBR).
+       * This method ensures encapsulation by returning a deep clone of the node's
+       * spatial extent, preventing external modifications to the internal state.
+       *
+       * <p>The returned shape is suitable for read-only operations like:
+       * <ul>
+       *   <li>Querying the node's spatial extent</li>
+       *   <li>Computing intersections with other shapes</li>
+       *   <li>Calculating spatial relationships</li>
+       * </ul>
+       *
+       * @return An {@link IShape} instance representing a clone of the node's MBR
+       * @see Region#clone()
+       * @see #getMBR()
+       */
     @Override
     public IShape getShape() {
         return nodeMBR.clone();
     }
 
+    /**
+       * Returns the Minimum Bounding Rectangle (MBR) of the node.
+       * This method provides direct access to the node's internal MBR reference, which is used
+       * for spatial queries and tree structure management.
+       *
+       * <p><b>Note:</b> This method returns a direct reference to the node's internal MBR.
+       * Modifications to the returned object will affect the node's state. For a safe copy,
+       * use {@link #getShape()} instead.
+       *
+       * @return A reference to the node's internal MBR state - modifications will affect the node
+       * @see #getShape()
+       */
     @Override
     public Region getMBR() {
         return nodeMBR;
     }
 
+    /**
+       * Returns the MBR (Minimum Bounding Rectangle) of a specific child node.
+       * This method provides direct access to a child entry's spatial extent.
+       *
+       * @param index The index of the child node whose MBR should be returned
+       * @return The MBR of the child node at the specified index
+       * @throws IndexOutOfBoundsException if the index is negative or exceeds the number of children
+       */
     public Region getChildMBR(int index) {
         if (index < 0 || index >= children) {
             throw new IndexOutOfBoundsException(String.valueOf(index));
@@ -145,6 +181,15 @@ public abstract class BaseNode implements INode {
         return dataMBRs[index];
     }
 
+    /**
+      * Returns the child shape at the specified index.
+      * This method provides a defensive copy of the MBR for the child node,
+      * encapsulated as an IShape instance.
+      *
+      * @param index The index of the child node whose shape should be returned
+      * @return An IShape representing the MBR of the child node at the specified index
+      * @throws IndexOutOfBoundsException if the index is negative or exceeds the number of children
+      */
     @Override
     public IShape getChildShape(int index) {
         if (index < 0 || index >= children) {
