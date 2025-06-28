@@ -8,6 +8,7 @@ import org.ual.documentindex.ArrayListInvertedFileIndex;
 import org.ual.documentindex.HashMapInvertedFileIndex;
 import org.ual.query.Query;
 import org.ual.querytype.AggregateSKNNQuery;
+import org.ual.querytype.SKJoinQuery;
 import org.ual.querytype.SKNNQuery;
 import org.ual.spatialindex.parameters.Dataset;
 import org.ual.spatialindex.parameters.ParametersFactory;
@@ -432,6 +433,145 @@ class IRTreeTest {
                 }
             }
         }
+    }
+
+    @Test
+    void testSelfJoinSKQuery() {
+        // Create a self-join query with a maximum distance threshold
+        ArrayList<Integer> keywords = new ArrayList<>(Arrays.asList(101, 102, 103));
+        ArrayList<Double> keywordWeights = new ArrayList<>(Arrays.asList(1.0, 1.0, 1.0));
+        Point queryLocation = new Point(new double[]{15.0, 20.0});
+
+        // Create the join query with alpha=0.5 (equal weight to spatial and textual relevance)
+        SKJoinQuery joinQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
+        float maxDistance = 30.0f; // Maximum spatial distance between object pairs
+
+        // Execute the self-join query
+        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryTestIter1(documentIndex, joinQuery, maxDistance, 0.5f);
+
+        // Print all pairs for debugging
+        System.out.println("Total pairs found: " + results.size());
+        for (SKJoinQuery.Result pair : results) {
+            System.out.println("Pair: " + pair.getPairId1() + "," + pair.getPairId2() +
+                    " | Score: " + pair.combineCost);
+        }
+
+        // Verify results
+        assertNotNull(results, "Self-join results should not be null");
+        assertFalse(results.isEmpty(), "Self-join should return matching pairs");
+
+        // We should have specific expectations about the result count
+        // We expect specific pairs based on our test data setup
+        // With our settings, these are reasonable pairs to expect, but the exact number might vary
+        int expectedPairCount = 14; // Adjust based on actual implementation behavior
+        assertEquals(expectedPairCount, results.size(),
+                "Expected approximately " + expectedPairCount + " matching pairs");
+
+        // Check for expected pairs
+        // Expected pairs: (1,2), (1,3), (2,3), (1,7), (2,7), (3,7)
+        // These pairs are both spatially close and share keywords
+        Set<String> expectedPairs = new HashSet<>(Arrays.asList(
+                "1-2", "1-3", "2-3", "1-7", "2-7", "3-7"
+        ));
+
+        Set<String> foundPairs = new HashSet<>();
+        Map<String, Double> pairScores = new HashMap<>();
+
+        for (SKJoinQuery.Result result : results) {
+            int id1 = result.getPairId1();
+            int id2 = result.getPairId2();
+            String pairKey = Math.min(id1, id2) + "-" + Math.max(id1, id2);
+            foundPairs.add(pairKey);
+            pairScores.put(pairKey, result.combineCost);
+
+            // For each pair, verify they have at least one keyword from the query (not necessarily shared)
+            Set<Integer> keywords1 = new HashSet<>(sampleTextualObjects.get(id1));
+            Set<Integer> keywords2 = new HashSet<>(sampleTextualObjects.get(id2));
+
+            // Check if each object has at least one of the query keywords
+            boolean obj1HasQueryKeyword = false;
+            boolean obj2HasQueryKeyword = false;
+
+            for (Integer kw : keywords1) {
+                if (keywords.contains(kw)) {
+                    obj1HasQueryKeyword = true;
+                    break;
+                }
+            }
+
+            for (Integer kw : keywords2) {
+                if (keywords.contains(kw)) {
+                    obj2HasQueryKeyword = true;
+                    break;
+                }
+            }
+
+            assertTrue(obj1HasQueryKeyword && obj2HasQueryKeyword,
+                    "Each object in pair " + id1 + "-" + id2 + " should have at least one query keyword");
+
+            // Verify the result has a valid score
+            assertTrue(result.combineCost > 0, "Result score should be positive");
+            assertTrue(result.combineCost <= 1.0, "Result score should be normalized (≤ 1.0)");
+        }
+
+        // Verify that we found all expected pairs
+        for (String expectedPair : expectedPairs) {
+            assertTrue(foundPairs.contains(expectedPair),
+                    "Expected pair " + expectedPair + " not found in results");
+        }
+
+        // Verify result ordering - results should be in descending order of score
+        List<SKJoinQuery.Result> sortedResults = new ArrayList<>(results);
+        for (int i = 1; i < sortedResults.size(); i++) {
+            assertTrue(sortedResults.get(i-1).combineCost >= sortedResults.get(i).combineCost,
+                    "Results should be ordered by descending score");
+        }
+
+        // Test with different alpha values
+        // Alpha=0.8 means spatial proximity is more important
+        SKJoinQuery spatialFocusedQuery = new SKJoinQuery(1, 0.8, queryLocation, keywords, keywordWeights);
+        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryTestIter1(documentIndex, spatialFocusedQuery, maxDistance, 0.8f);
+        assertFalse(spatialResults.isEmpty(), "Spatial-focused query should return results");
+
+        // Alpha=0.2 means textual relevance is more important
+        SKJoinQuery textualFocusedQuery = new SKJoinQuery(1, 0.2, queryLocation, keywords, keywordWeights);
+        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryTestIter1(documentIndex, textualFocusedQuery, maxDistance, 0.2f);
+        assertFalse(textualResults.isEmpty(), "Textual-focused query should return results");
+
+        // The scoring order should be different between spatial and textual focused queries
+        // (We don't assert exact order as it depends on data distribution)
+
+        // Test with smaller distance threshold
+        float smallerDistance = 10.0f;
+        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryTestIter1(documentIndex, joinQuery, smallerDistance, 0.5f);
+        assertNotNull(limitedResults);
+        assertTrue(limitedResults.size() < results.size(),
+                "Smaller distance threshold should return fewer results");
+
+        // Test with different keywords
+        ArrayList<Integer> rareKeywords = new ArrayList<>(Collections.singletonList(109));
+        ArrayList<Double> rareKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
+        SKJoinQuery rareQuery = new SKJoinQuery(2, 0.5, queryLocation, rareKeywords, rareKeywordWeights);
+
+        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryTestIter1(documentIndex, rareQuery, maxDistance, 0.5f);
+        assertTrue(rareResults.isEmpty() || rareResults.size() < results.size(),
+                "Query with rare keywords should return fewer results");
+
+        // Test edge case: very large distance
+        float veryLargeDistance = 1000.0f;
+        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryTestIter1(documentIndex, joinQuery, veryLargeDistance, 0.5f);
+        assertNotNull(allPairsResults);
+        assertTrue(allPairsResults.size() >= results.size(),
+                "Very large distance should return at least as many results as standard distance");
+
+        // Test edge case: empty keyword list
+        ArrayList<Integer> emptyKeywords = new ArrayList<>();
+        ArrayList<Double> emptyWeights = new ArrayList<>();
+        SKJoinQuery emptyQuery = new SKJoinQuery(3, 0.5, queryLocation, emptyKeywords, emptyWeights);
+
+        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryTestIter1(documentIndex, emptyQuery, maxDistance, 0.5f);
+        assertTrue(emptyResults.isEmpty(),
+                "Query with empty keyword list should return no results");
     }
 
 
