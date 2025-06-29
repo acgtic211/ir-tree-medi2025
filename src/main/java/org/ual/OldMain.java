@@ -798,8 +798,9 @@ public class OldMain {
         System.out.println("\t3 - Keyword Space Size Percentage");
         System.out.println("\t4 - Spatial Distance");
         System.out.println("\t5 - Textual Similarity");
+        System.out.println("\t6 - Alpha");
         System.out.println("\t");
-        System.out.println("\t6 - Run All Queries");
+        System.out.println("\t7 - Run All Queries");
         System.out.println("\t");
         System.out.println("\t0 - Quit");
         System.out.println("-------------------------\n");
@@ -832,6 +833,10 @@ public class OldMain {
                 selectedQueryParameter = QueryParameters.TextualSimilarity;
                 break;
             case 6:
+                queryTypes.add(QueryLogic.QueryType.Alpha);
+                selectedQueryParameter = QueryParameters.Alpha;
+                break;
+            case 7:
                 queryTypes.add(QueryLogic.QueryType.NumberOfKeywords);
                 queryTypes.add(QueryLogic.QueryType.SpaceAreaPercentage);
                 queryTypes.add(QueryLogic.QueryType.KeywordSpaceSizePercentage);
