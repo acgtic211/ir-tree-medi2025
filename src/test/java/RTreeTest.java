@@ -355,8 +355,29 @@ public class RTreeTest {
 
     }
 
+
+    /**
+     * Utility method to check if two regions intersect
+     *
+     * @param r1 First region
+     * @param r2 Second region
+     * @return true if the regions intersect, false otherwise
+     */
+    public boolean checkIntersection(Region r1, Region r2) {
+        if (r1 == null || r2 == null) return false;
+
+        // Check intersection in all dimensions
+        for (int i = 0; i < r1.getDimension(); i++) {
+            if (r1.getHigh(i) < r2.getLow(i) || r1.getLow(i) > r2.getHigh(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+
     @Test
-    void testSelfJoin() {
+    void testSelfJoinIntersection() {
         RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
 
         // Create overlapping and non-overlapping regions with more edge cases
@@ -367,6 +388,11 @@ public class RTreeTest {
         Region r5 = new Region(new double[]{4.5,4.5}, new double[]{5.5,5.5}); // id 5 (overlaps with r4)
         Region r6 = new Region(new double[]{7,7}, new double[]{8,8});      // id 6 (no overlaps)
         Region r7 = new Region(new double[]{2,0}, new double[]{2.1,0.1});  // id 7 (touches r1 at a single point)
+
+        // Add this debug output to your test
+        System.out.println("r2 and r3 intersect? " +
+                (r2.getHigh(0) >= r3.getLow(0) && r2.getLow(0) <= r3.getHigh(0) &&
+                        r2.getHigh(1) >= r3.getLow(1) && r2.getLow(1) <= r3.getHigh(1)));
 
         // Insert regions
         rtree.insertData(null, r1, 1);
