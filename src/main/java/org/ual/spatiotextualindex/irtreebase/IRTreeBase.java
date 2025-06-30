@@ -5,6 +5,7 @@ import org.apache.logging.log4j.Logger;
 
 import org.ual.documentindex.HashMapInvertedFileIndex;
 import org.ual.documentindex.IDocumentIndex;
+import org.ual.documentindex.InvertedListEntry;
 import org.ual.query.Query;
 import org.ual.querytype.AggregateSKNNQuery;
 import org.ual.querytype.SKJoinQuery;
@@ -929,6 +930,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
      * @param textualThreshold Minimum textual similarity between pairs
      * @return List of results containing pairs of object IDs and their combined similarity score
      */
+    @Deprecated
     public List<SKJoinQuery.Result> selfJoinSKQueryTestIter1(IDocumentIndex invertedFile, SKJoinQuery query,
                                                              float spatialThreshold, float textualThreshold) {
         // Initialize priority queue for best-first traversal
@@ -1056,6 +1058,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
      * @param textualThreshold Minimum textual similarity between pairs
      * @return List of results containing pairs of object IDs and their combined similarity score
      */
+    @Deprecated
     public List<SKJoinQuery.Result> selfJoinSKQueryTestIter2(IDocumentIndex invertedFile, SKJoinQuery query,
                                                              float spatialThreshold, float textualThreshold) {
         // TODO: This is a version with applied suggestions from the first version
@@ -1200,6 +1203,145 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
         Collections.sort(results, Collections.reverseOrder());
         return results;
     }
+
+
+
+    // TODO: This is a version with applied suggestions from the second version
+    public List<SKJoinQuery.Result> selfJoinSKQueryTestWithMergedInvLists(IDocumentIndex invertedFile, SKJoinQuery query,
+                                                                         float spatialThreshold, float textualThreshold) {
+        // Initialize priority queue for best-first traversal
+        PriorityQueue<PairNNEntry> queue = new PriorityQueue<>(new PairNNEntryComparator());
+        queue.add(new PairNNEntry(new RtreeEntry(rootID, false), new RtreeEntry(rootID, false), 0.0, 0.0, 0.0));
+
+        // Track results and threshold
+        List<SKJoinQuery.Result> results = new ArrayList<>();
+        double combinedThreshold = combinedScore(spatialThreshold, textualThreshold);
+        logger.debug("Combined Threshold: {}", combinedThreshold);
+
+        // Set for tracking processed pairs to avoid duplicates
+        Set<String> processedPairs = new HashSet<>();
+
+        while (!queue.isEmpty()) {
+            PairNNEntry currentEntry = queue.poll();
+            RtreeEntry rtreeEntry1 = currentEntry.entry1;
+            RtreeEntry rtreeEntry2 = currentEntry.entry2;
+
+            // Early rejection based on combined threshold
+            if (currentEntry.combinedCost > combinedThreshold) {
+                continue;
+            }
+
+            // Check leaf entries (actual data objects)
+            if (rtreeEntry1.isLeafEntry && rtreeEntry2.isLeafEntry) {
+                int id1 = rtreeEntry1.getIdentifier();
+                int id2 = rtreeEntry2.getIdentifier();
+
+                // Skip self-joins and pairs with invalid scores
+                if (id1 == id2 || currentEntry.combinedCost == 0.0 ||
+                    currentEntry.spatialCost > spatialThreshold ||
+                    currentEntry.textualCost < textualThreshold) {
+                    continue;
+                }
+
+                // Create a unique key for this pair to avoid duplicates
+                String pairKey = id1 < id2 ? id1 + ":" + id2 : id2 + ":" + id1;
+
+                if (processedPairs.contains(pairKey)) {
+                    continue;
+                }
+                processedPairs.add(pairKey);
+
+                // Add valid pair to results
+                results.add(new SKJoinQuery.Result(id1, id2, currentEntry.spatialCost,
+                                                 currentEntry.textualCost, currentEntry.combinedCost));
+
+                numOfVisitedNodes++;
+            } else {
+                // Process internal nodes
+                BaseNode node1 = readNode(rtreeEntry1.getIdentifier());
+                BaseNode node2 = readNode(rtreeEntry2.getIdentifier());
+                numOfVisitedNodes += 2;
+
+                HashMap<Integer, Double> relevanceScores = null;
+
+                if (textualThreshold > 0) {
+                    // Calculate textual similarity bounds for the pair of nodes
+                    relevanceScores = invertedFile.calculateTextualRelevancy(
+                        node1.getIdentifier(), node2.getIdentifier(), query.keywords, query.keywordWeights);
+
+                    // Early exit if either node has no relevant keywords
+                    if (relevanceScores == null || relevanceScores.isEmpty()) {
+                        continue;
+                    }
+                }
+
+                // Generate all potential pairs between children of node1 and node2
+                for (int i = 0; i < node1.getChildrenCount(); i++) {
+                    int childId1 = node1.getChildIdentifier(i);
+                    IShape mbr1 = node1.getChildMBR(i);
+
+                    for (int j = 0; j < node2.getChildrenCount(); j++) {
+                        int childId2 = node2.getChildIdentifier(j);
+
+                        // Skip redundant pairs (when at same level)
+                        if (node1 == node2 && childId1 >= childId2) {
+                            continue;
+                        }
+
+                        // Calculate spatial distance first (cheaper operation)
+                        double spatialDistance = mbr1.getMinimumDistance(node2.getChildMBR(j));
+
+                        // Skip if distance exceeds threshold
+                        if (spatialDistance > spatialThreshold) {
+                            continue;
+                        }
+
+                        // Calculate textual similarity
+                        double textualSimilarity = 1.0;
+                        if (textualThreshold > 0) {
+                            Double irScore = Math.min(relevanceScores.getOrDefault(childId1, 0.0),
+                                                    relevanceScores.getOrDefault(childId2, 0.0));
+
+                            // Skip if either child has no textual relevance
+                            if (irScore <= 0) {
+                                continue;
+                            }
+
+                            textualSimilarity = irScore;
+
+                            // Skip if textual similarity doesn't meet threshold
+                            if (textualSimilarity < textualThreshold) {
+                                continue;
+                            }
+                        }
+
+                        // Calculate combined score only if both criteria pass
+                        double combinedScore = combinedScore(spatialDistance, textualSimilarity);
+
+                        // Final threshold check
+                        if (combinedScore > combinedThreshold) {
+                            continue;
+                        }
+
+                        // Create entries based on node level
+                        boolean isLeafEntry1 = node1.getLevel() == 0;
+                        boolean isLeafEntry2 = node2.getLevel() == 0;
+                        RtreeEntry childEntry1 = new RtreeEntry(childId1, isLeafEntry1);
+                        RtreeEntry childEntry2 = new RtreeEntry(childId2, isLeafEntry2);
+
+                        // Add to queue for further processing
+                        queue.add(new PairNNEntry(childEntry1, childEntry2, spatialDistance,
+                                                textualSimilarity, combinedScore));
+                    }
+                }
+            }
+        }
+
+        // Sort results by combined score (best first)
+        Collections.sort(results, Collections.reverseOrder());
+        return results;
+    }
+
 
 
 

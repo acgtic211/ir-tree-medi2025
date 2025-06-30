@@ -25,4 +25,6 @@ public interface ISpatioTextualIndex {
 
     List<SKJoinQuery.Result> selfJoinSKQueryTestIter2(IDocumentIndex textualIndex, SKJoinQuery q, float spatialDistance, float textualSimilarity);
 
+    List<SKJoinQuery.Result> selfJoinSKQueryTestWithMergedInvLists(IDocumentIndex textualIndex, SKJoinQuery q, float spatialDistance, float textualSimilarity);
+    void setAlphaDistribution(float alphaDistribution);
 }
