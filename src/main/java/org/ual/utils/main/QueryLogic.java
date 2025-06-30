@@ -219,6 +219,7 @@ public class QueryLogic {
 
         QueryResultWriter resultWriter = new QueryResultWriter();
         ISpatioTextualIndex tree = (ISpatioTextualIndex) IndexLogic.spatialIndex;
+        tree.setAlphaDistribution((float) alphaDistribution); // Set alpha distribution for the index
         AggregateSKNNQueryGenerator queryGenerator = new AggregateSKNNQueryGenerator(ramdomSeed, parameters);
         CostAccumulator costAccumulator = new CostAccumulator();
 
@@ -367,6 +368,7 @@ public class QueryLogic {
 
         QueryResultWriter resultWriter = new QueryResultWriter();
         ISpatioTextualIndex tree = (ISpatioTextualIndex) IndexLogic.spatialIndex;
+        tree.setAlphaDistribution((float) alphaDistribution); // Set alpha distribution for the index
         SKNNQueryGenerator queryGenerator = new SKNNQueryGenerator(ramdomSeed, parameters);
 
         long startTime = System.nanoTime();
@@ -468,6 +470,7 @@ public class QueryLogic {
 
         QueryResultWriter resultWriter = new QueryResultWriter();
         ISpatioTextualIndex tree = (ISpatioTextualIndex) IndexLogic.spatialIndex;
+        tree.setAlphaDistribution((float) alphaDistribution); // Set alpha distribution for the index
         SKNNQueryGenerator queryGenerator = new SKNNQueryGenerator(ramdomSeed, parameters);
 
         long startTime = System.nanoTime();
@@ -537,37 +540,44 @@ public class QueryLogic {
                 switch (qryType) {
                     case SpatialDistance:
                         for (float d : spatialDistances) {
-                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, querySpaceAreaPercentageDefault, keywordSpaceSizePercentageDefault, textualSimilarityDefault, d);
+                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, querySpaceAreaPercentageDefault, keywordSpaceSizePercentageDefault, textualSimilarityDefault, d, alphaDefault);
                             qryData.value = String.valueOf(d);
                             queryStats.spatialDistance.add(qryData);
                         }
                         break;
                     case NumberOfKeywords:
                         for (int nkey : numberOfKeywords) {
-                            qryData = evaluateJoinQuery(joinQry, qryType, nkey, querySpaceAreaPercentageDefault, keywordSpaceSizePercentageDefault, textualSimilarityDefault, spatialDistanceDefault);
+                            qryData = evaluateJoinQuery(joinQry, qryType, nkey, querySpaceAreaPercentageDefault, keywordSpaceSizePercentageDefault, textualSimilarityDefault, spatialDistanceDefault, alphaDefault);
                             qryData.value = String.valueOf(nkey);
                             queryStats.numKeywords.add(qryData);
                         }
                         break;
                     case SpaceAreaPercentage:
                         for (double area : querySpaceAreaPercentages) {
-                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, area, keywordSpaceSizePercentageDefault, textualSimilarityDefault, spatialDistanceDefault);
+                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, area, keywordSpaceSizePercentageDefault, textualSimilarityDefault, spatialDistanceDefault, alphaDefault);
                             qryData.value = String.valueOf(area);
                             queryStats.querySpaceAreas.add(qryData);
                         }
                         break;
                     case KeywordSpaceSizePercentage:
                         for (int space : keywordSpaceSizePercentages) {
-                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, querySpaceAreaPercentageDefault, space, textualSimilarityDefault, spatialDistanceDefault);
+                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, querySpaceAreaPercentageDefault, space, textualSimilarityDefault, spatialDistanceDefault, alphaDefault);
                             qryData.value = String.valueOf(space);
                             queryStats.keyboardSpaceSizes.add(qryData);
                         }
                         break;
                     case TextualSimilarity:
                         for (float ts : textualSimilarities) {
-                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, querySpaceAreaPercentageDefault, keywordSpaceSizePercentageDefault, ts, spatialDistanceDefault);
+                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, querySpaceAreaPercentageDefault, keywordSpaceSizePercentageDefault, ts, spatialDistanceDefault, alphaDefault);
                             qryData.value = String.valueOf(ts);
                             queryStats.textualSimilarity.add(qryData);
+                        }
+                        break;
+                    case Alpha:
+                        for (double a : alphas) {
+                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, querySpaceAreaPercentageDefault, keywordSpaceSizePercentageDefault, textualSimilarityDefault, spatialDistanceDefault, a);
+                            qryData.value = String.valueOf(a);
+                            queryStats.alphas.add(qryData);
                         }
                         break;
                     default:
@@ -583,12 +593,13 @@ public class QueryLogic {
     }
 
     public QueryStatsData evaluateJoinQuery(JoinQueryType joinQueryType, QueryType queryType, int numberOfKeywords, double querySpaceAreaPercentage,
-                                                double keywordSpacePercentage, float textualSimilarity, float spatialDistance) {
+                                                double keywordSpacePercentage, float textualSimilarity, float spatialDistance, double alphaDistribution) {
         QueryStatsData statsData = new QueryStatsData();
         statsData.queryType = queryType.toString();
 
         QueryResultWriter resultWriter = new QueryResultWriter();
         ISpatioTextualIndex tree = (ISpatioTextualIndex) IndexLogic.spatialIndex;
+        tree.setAlphaDistribution((float) alphaDistribution);
         SKNNQueryGenerator queryGenerator = new SKNNQueryGenerator(ramdomSeed, parameters);
 
         long startTime = System.nanoTime();
@@ -596,7 +607,7 @@ public class QueryLogic {
         if (joinQueryType == JoinQueryType.STSJ) {
             List<SKJoinQuery> queries = queryGenerator.generateJoinSKQueries(numberOfQueries, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);
             for (SKJoinQuery q : queries) {
-                List<SKJoinQuery.Result> results = tree.selfJoinSKQueryTestIter2(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity);
+                List<SKJoinQuery.Result> results = tree.selfJoinSKQueryTestWithMergedInvLists(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity);
                 if (writeQueriesToDisk) {
                     resultWriter.writeSKJOINResult(results);
                 }

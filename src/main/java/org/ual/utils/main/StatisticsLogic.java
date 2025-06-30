@@ -177,6 +177,8 @@ public class StatisticsLogic {
             writeData(metricsDirectoryPath, qryType.getKey(), "SpaceArea", qryType.getValue().querySpaceAreas, writeCSV);
             writeData(metricsDirectoryPath, qryType.getKey(), "Radius", qryType.getValue().radii, writeCSV);
             writeData(metricsDirectoryPath, qryType.getKey(), "TopK", qryType.getValue().topks, writeCSV);
+            writeData(metricsDirectoryPath, qryType.getKey(), "SpatialDistance", qryType.getValue().spatialDistance, writeCSV);
+            writeData(metricsDirectoryPath, qryType.getKey(), "TextualSimilarity", qryType.getValue().textualSimilarity, writeCSV);
         }
     }
 
