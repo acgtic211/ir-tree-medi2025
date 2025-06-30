@@ -373,6 +373,53 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
     }
 
 
+    //======================================================
+    // Textual Relevancy Calculation
+    //======================================================
+
+    // TODO IMPROVEMENT
+    public HashMap<Integer, Double> calculateTextualRelevancy(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights) {
+        HashMap<Integer, InvertedListEntry> list1 = nodeInvListStorage.get(nodeId1);
+        HashMap<Integer, InvertedListEntry> list2 = nodeInvListStorage.get(nodeId2);
+
+        // Early return if either list is null
+        if (list1 == null && list2 == null) {
+            return new HashMap<>();
+        }
+
+        HashMap<Integer, Double> relevancyScores = new HashMap<>();
+
+        // Process keywords for each list separately to avoid unnecessary merging
+        if (list1 != null) {
+            processKeywordsForList(list1, keywords, keywordWeights, relevancyScores);
+        }
+
+        if (list2 != null && nodeId1 != nodeId2) {
+            processKeywordsForList(list2, keywords, keywordWeights, relevancyScores);
+        }
+
+        return relevancyScores;
+    }
+
+    private void processKeywordsForList(HashMap<Integer, InvertedListEntry> invertedList,
+                                       List<Integer> keywords, List<Double> keywordWeights,
+                                       HashMap<Integer, Double> relevancyScores) {
+        for (int i = 0; i < keywords.size(); i++) {
+            int keyword = keywords.get(i);
+            double weight = keywordWeights.get(i);
+
+            InvertedListEntry entry = invertedList.get(keyword);
+            if (entry == null || entry.pl.isEmpty()) {
+                continue;
+            }
+
+            for (PlEntry posting : entry.pl) {
+                relevancyScores.merge(posting.documentId, posting.weight * weight, Double::sum);
+            }
+        }
+    }
+
+
     // TODO TESTING
     public int getTotalDocuments() {
         int totalDocuments = 0;

@@ -27,4 +27,6 @@ public interface IDocumentIndex {
 
     //ArrayList<ArrayList<WeightEntry>> storeClusterEnhance(int nodeId, int numberOfClusters);
     ArrayList<ArrayList<WeightEntry>> storeClusterEnhance(int nodeId);
+
+    HashMap<Integer, Double> calculateTextualRelevancy(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights);
 }

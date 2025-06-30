@@ -3,6 +3,7 @@ package org.ual.documentindex;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.ual.spatialindex.storage.WeightEntry;
+import sun.reflect.generics.reflectiveObjects.NotImplementedException;
 
 import java.util.*;
 
@@ -132,6 +133,11 @@ public class ArrayListInvertedFileIndex implements IDocumentIndex{
         }
 
         return pseudoDoc;
+    }
+
+    @Override
+    public HashMap<Integer, Double> calculateTextualRelevancy(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights) {
+        throw new NotImplementedException();
     }
 
 
