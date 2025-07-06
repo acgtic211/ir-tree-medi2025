@@ -897,7 +897,7 @@ public abstract class BaseRTree implements ISpatialIndex {
                     // Create appropriate entry based on node level
                     if (node.level == 0) {
                         // Leaf node - create data entry
-                        childEntry = new Data(node.nodeData.data[i], node.dataMBRs[i], node.dataIdentifiers[i]);
+                        childEntry = new Data(node.entryData.data[i], node.dataMBRs[i], node.dataIdentifiers[i]);
                     } else {
                         // Internal node - read child node
                         childEntry = readNode(node.dataIdentifiers[i]);
@@ -993,7 +993,7 @@ public abstract class BaseRTree implements ISpatialIndex {
                         : query.intersects(currentNode.dataMBRs[child]);
 
                     if (matches) {
-                        Data data = new Data(currentNode.nodeData.data[child],
+                        Data data = new Data(currentNode.entryData.data[child],
                                              currentNode.dataMBRs[child],
                                              currentNode.dataIdentifiers[child]);
                         visitor.visitData(data);
@@ -1117,8 +1117,8 @@ public abstract class BaseRTree implements ISpatialIndex {
                     // Process pairs only once (avoid duplicates and self-pairs)
                     if (dataId1 < dataId2) {// ||  (id1 != id2 && dataId1 != dataId2)) {
                         ArrayList<IData> pair = new ArrayList<>(2);
-                        pair.add(new Data(node1.nodeData, node1.dataMBRs[childIndex1], dataId1));
-                        pair.add(new Data(node2.nodeData, node2.dataMBRs[childIndex2], dataId2));
+                        pair.add(new Data(node1.entryData, node1.dataMBRs[childIndex1], dataId1));
+                        pair.add(new Data(node2.entryData, node2.dataMBRs[childIndex2], dataId2));
                         visitor.visitData(pair);
                         stats.queryResults++; // Update query statistics
                     }
@@ -1208,8 +1208,8 @@ public abstract class BaseRTree implements ISpatialIndex {
                     // Process pairs only once (avoid duplicates and self-pairs)
                     if (dataId1 < dataId2) {
                         ArrayList<IData> pair = new ArrayList<>(2);
-                        pair.add(new Data(node1.nodeData, node1.dataMBRs[childIndex1], dataId1));
-                        pair.add(new Data(node2.nodeData, node2.dataMBRs[childIndex2], dataId2));
+                        pair.add(new Data(node1.entryData, node1.dataMBRs[childIndex1], dataId1));
+                        pair.add(new Data(node2.entryData, node2.dataMBRs[childIndex2], dataId2));
                         visitor.visitData(pair);
                         stats.queryResults++; // Update query statistics
                     }

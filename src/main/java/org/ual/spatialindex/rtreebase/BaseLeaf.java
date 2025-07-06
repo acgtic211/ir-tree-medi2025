@@ -153,16 +153,16 @@ public class BaseLeaf extends BaseNode {
 
         // Transfer entries to the first node (left)
         for (Integer i : g1) {
-            left.insertEntry(nodeData.data[i], this.dataMBRs[i], dataIdentifiers[i]);
+            left.insertEntry(entryData.data[i], this.dataMBRs[i], dataIdentifiers[i]);
             // Prevent double-freeing of data
-            nodeData.data[i] = null;
+            entryData.data[i] = null;
         }
 
         // Transfer entries to the second node (right)
         for (Integer i : g2) {
-            right.insertEntry(nodeData.data[i], this.dataMBRs[i], dataIdentifiers[i]);
+            right.insertEntry(entryData.data[i], this.dataMBRs[i], dataIdentifiers[i]);
             // Prevent double-freeing of data
-            nodeData.data[i] = null;
+            entryData.data[i] = null;
         }
 
         // Return the split nodes
@@ -217,16 +217,16 @@ public class BaseLeaf extends BaseNode {
 
         // Transfer entries to the first node (left)
         for (Integer i : g1) {
-            left.insertEntry(nodeData.data[i], this.dataMBRs[i], dataIdentifiers[i], childDocumentSets[i]);
+            left.insertEntry(entryData.data[i], this.dataMBRs[i], dataIdentifiers[i], childDocumentSets[i]);
             // Prevent double-freeing of data
-            nodeData.data[i] = null;
+            entryData.data[i] = null;
         }
 
         // Transfer entries to the second node (right)
         for (Integer i : g2) {
-            right.insertEntry(nodeData.data[i], this.dataMBRs[i], dataIdentifiers[i], childDocumentSets[i]);
+            right.insertEntry(entryData.data[i], this.dataMBRs[i], dataIdentifiers[i], childDocumentSets[i]);
             // Prevent double-freeing of data
-            nodeData.data[i] = null;
+            entryData.data[i] = null;
         }
 
         // Return the split nodes
@@ -286,7 +286,7 @@ public class BaseLeaf extends BaseNode {
 
                 // Reinsert the entry
                 rTree.insertDataImpl(
-                    node.nodeData.data[i],
+                    node.entryData.data[i],
                     node.dataMBRs[i],
                     node.dataIdentifiers[i],
                     node.level,
@@ -294,8 +294,8 @@ public class BaseLeaf extends BaseNode {
                 );
 
                 // Prevent memory leak by clearing reference
-                if (node.nodeData != null && node.nodeData.data != null) { // Check if nodeData and its internal array exist
-                    node.nodeData.data[i] = null;
+                if (node.entryData != null && node.entryData.data != null) { // Check if nodeData and its internal array exist
+                    node.entryData.data[i] = null;
                 }
             }
         }
@@ -351,7 +351,7 @@ public class BaseLeaf extends BaseNode {
                 if (node.isLeaf() && node.getChildDocumentSets() != null && node.getChildDocumentSet(i) != null) {
                     // Use document-aware insertion for data entries from leaves
                     rTree.insertDataImpl(
-                            node.nodeData.data[i], // Safe: node is a leaf, so nodeData is not null
+                            node.entryData.data[i], // Safe: node is a leaf, so nodeData is not null
                             node.dataMBRs[i],
                             node.dataIdentifiers[i],
                             node.getChildDocumentSet(i)
@@ -364,7 +364,7 @@ public class BaseLeaf extends BaseNode {
                     int levelOfEntryToReinsert;
 
                     if (node.isLeaf()) { // Reinserting data from a leaf node
-                        dataToReinsert = node.nodeData.data[i]; // nodeData is valid
+                        dataToReinsert = node.entryData.data[i]; // nodeData is valid
                         levelOfEntryToReinsert = 0; // Data entries are at level 0
                     } else { // Reinserting a child MBR from an internal node
                         dataToReinsert = null; // Child MBRs don't have separate NodeData in parent
@@ -383,8 +383,8 @@ public class BaseLeaf extends BaseNode {
                 // Clear references to prevent potential memory leaks during tree rebalancing.
                 // NodeData objects may persist until rTree.deleteNode(node) completes,
                 // so explicitly null data references as entries are reinserted elsewhere.
-                if (node.isLeaf() && node.nodeData != null && node.nodeData.data != null) {
-                    node.nodeData.data[i] = null;
+                if (node.isLeaf() && node.entryData != null && node.entryData.data != null) {
+                    node.entryData.data[i] = null;
                 }
             }
         }

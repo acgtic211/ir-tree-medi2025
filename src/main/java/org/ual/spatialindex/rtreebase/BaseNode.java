@@ -45,7 +45,7 @@ public abstract class BaseNode implements INode {
     protected Region[] dataMBRs;                    // The corresponding data MBRs
 
     // Node data management
-    protected NodeData nodeData;                    // The data stored in the node
+    protected NodeData entryData;                    // The data payloads stored in each entry
     protected int[] dataIdentifiers;                // The corresponding data identifiers
     protected int[] dataLengths;                    // The corresponding data lengths
     protected int totalDataLength = 0;              // The total length of the data stored
@@ -203,15 +203,26 @@ public abstract class BaseNode implements INode {
     //=============================== Node Data Management =====================================
     //==========================================================================================
 
-    public NodeData getNodeData() {
-        return nodeData;
+    public NodeData getEntryData() {
+        return entryData;
+    }
+
+    /**
+     * Returns the identifiers of the data entries stored in this node.
+     * This method provides direct access to the array of data identifiers,
+     * which can be used for identifying specific entries within the node.
+     *
+     * @return An array of integers representing the identifiers of data entries
+     */
+    public int[] getDataIdentifiers() {
+        return dataIdentifiers;
     }
 
     public NodeData getChildData(int index) {
         if (index < 0 || index >= children) {
             throw new IndexOutOfBoundsException(String.valueOf(index));
         }
-        return nodeData.data[index];
+        return entryData.data[index];
     }
 
     public Region getDataMBR(int index) {
@@ -251,12 +262,39 @@ public abstract class BaseNode implements INode {
         return children >= capacity;
     }
 
+    /**
+     * Returns the identifier of a child node at the specified index.
+     * This method provides direct access to the identifier of a specific child entry,
+     * which can be used for navigation or identification purposes.
+     *
+     * @param index The index of the child node whose identifier should be returned
+     * @return The identifier of the child node at the specified index
+     * @throws IndexOutOfBoundsException if the index is negative or exceeds the number of children
+     */
     @Override
     public int getChildIdentifier(int index) {
         if (index < 0 || index >= children) {
             throw new IndexOutOfBoundsException(String.valueOf(index));
         }
         return dataIdentifiers[index];
+    }
+
+    // TODO TEMPORARY
+    /**
+     * Searches for a child identifier in the node's data identifiers.
+     * This method iterates through the identifiers of all children and returns
+     * the index of the first occurrence of the specified identifier.
+     *
+     * @param id The identifier to search for
+     * @return The index of the child with the specified identifier, or -1 if not found
+     */
+    public int searchChildIdentifier(int id) {
+        for (int i = 0; i < children; i++) {
+            if (dataIdentifiers[i] == id) {
+                return i;
+            }
+        }
+        return -1; // Not found
     }
 
     public int getChildDataLength(int index) {
@@ -314,7 +352,7 @@ public abstract class BaseNode implements INode {
         // Allocate one extra space to handle overflow during splits
         int arraySize = capacity + 1;
         this.dataLengths = new int[arraySize];
-        this.nodeData = new NodeData(arraySize);
+        this.entryData = new NodeData(arraySize);
         this.dataMBRs = new Region[arraySize];
         this.dataIdentifiers = new int[arraySize];
 
@@ -364,7 +402,7 @@ public abstract class BaseNode implements INode {
 
         // Store entry data at next available position
         dataLengths[children] = (entryData == null) ? 0 : entryData.data.length;
-        nodeData.data = (entryData == null) ? null : entryData.data;
+        this.entryData.data = (entryData == null) ? null : entryData.data;
         this.dataMBRs[children] = mbr;
         dataIdentifiers[children] = id;
 
@@ -414,9 +452,9 @@ public abstract class BaseNode implements INode {
 
         // Assign data to the node
         if (entryData != null) {
-            nodeData.data = entryData.data.clone();
+            this.entryData.data = entryData.data.clone();
         } else {
-            nodeData.data = null;
+            this.entryData.data = null;
         }
 
         // Assign MBR and identifier for this child
@@ -476,13 +514,13 @@ public abstract class BaseNode implements INode {
 
         // Reduce total data length
         totalDataLength -= dataLengths[index];
-        nodeData.data[index] = null;
+        entryData.data[index] = null;
 
         // If we're not deleting the last entry, move the last entry to fill the gap
         if (children > 1 && index != children - 1) {
             dataLengths[index] = dataLengths[children - 1];
-            nodeData.data[index] = nodeData.data[children - 1];
-            nodeData.data[children - 1] = null;
+            entryData.data[index] = entryData.data[children - 1];
+            entryData.data[children - 1] = null;
             dataMBRs[index] = dataMBRs[children - 1];
             dataMBRs[children - 1] = null;
             dataIdentifiers[index] = dataIdentifiers[children - 1];
@@ -613,7 +651,7 @@ public abstract class BaseNode implements INode {
         for (int index = 0; index < reinsertSize; index++) {
             int i = reinsertList.get(index);
             reinsertLen[index] = dataLengths[i];
-            reinsertData.data[index] = this.nodeData.data[i];
+            reinsertData.data[index] = this.entryData.data[i];
             reinsertMbr[index] = this.dataMBRs[i];
             reinsertId[index] = dataIdentifiers[i];
         }
@@ -622,14 +660,14 @@ public abstract class BaseNode implements INode {
         for (int index = 0; index < keepSize; index++) {
             int i = keepList.get(index);
             keepLen[index] = dataLengths[i];
-            keepData.data[index] = this.nodeData.data[i];
+            keepData.data[index] = this.entryData.data[i];
             keepMbr[index] = this.dataMBRs[i];
             keepId[index] = dataIdentifiers[i];
         }
 
         // Update node with entries to keep
         dataLengths = keepLen;
-        this.nodeData = keepData;
+        this.entryData = keepData;
         this.dataMBRs = keepMbr;
         dataIdentifiers = keepId;
         children = keepSize;
@@ -903,7 +941,7 @@ public abstract class BaseNode implements INode {
     protected void reinsertData(NodeData data, Region mbr, int id, ArrayList<Integer> reinsert, ArrayList<Integer> keep) {
         // First, temporarily add the new entry to this node
         dataLengths[children] = (data != null) ? data.data.length : 0;
-        nodeData.data[children] = data;
+        entryData.data[children] = data;
         this.dataMBRs[children] = mbr;
         dataIdentifiers[children] = id;
 
@@ -996,7 +1034,7 @@ public abstract class BaseNode implements INode {
 
         // Insert new data for easier manipulation
         dataLengths[capacity] = (data != null) ? data.data.length : 0;
-        this.nodeData.data[capacity] = data;
+        this.entryData.data[capacity] = data;
         this.dataMBRs[capacity] = mbr;
         dataIdentifiers[capacity] = id;
 
@@ -1142,7 +1180,7 @@ public abstract class BaseNode implements INode {
 
         // Insert new data for easier manipulation
         dataLengths[capacity] = (data != null) ? data.data.length : 0;
-        nodeData.data[capacity] = data;
+        entryData.data[capacity] = data;
         this.dataMBRs[capacity] = mbr;
         dataIdentifiers[capacity] = id;
         childDocumentSets[capacity] = documents;
@@ -1331,7 +1369,7 @@ public abstract class BaseNode implements INode {
 
         // Add the new entry to the node for split calculation
         dataLengths[children] = (data != null) ? data.data.length : 0;
-        this.nodeData.data[capacity] = data;
+        this.entryData.data[capacity] = data;
         this.dataMBRs[capacity] = mbr;
         dataIdentifiers[capacity] = id;
 
@@ -1755,18 +1793,18 @@ public abstract class BaseNode implements INode {
             dataLengths[child] = data.dataLengths[child];
             if (dataLengths[child] > 0) {
                 totalDataLength += dataLengths[child];
-                this.nodeData.data[child] = new NodeData(dataLengths[child]);
+                this.entryData.data[child] = new NodeData(dataLengths[child]);
 
                 // Copy actual data if available
-                if (data.nodeData != null && data.nodeData.data[child] != null && data.nodeData.data[child].data != null) {
+                if (data.entryData != null && data.entryData.data[child] != null && data.entryData.data[child].data != null) {
                     System.arraycopy(
-                        data.nodeData.data[child].data, 0,
-                        this.nodeData.data[child].data, 0,
+                        data.entryData.data[child].data, 0,
+                        this.entryData.data[child].data, 0,
                         dataLengths[child]
                     );
                 }
             } else {
-                this.nodeData.data[child] = null;
+                this.entryData.data[child] = null;
             }
 
             // Update node MBR to include this child's MBR
@@ -1901,7 +1939,7 @@ public abstract class BaseNode implements INode {
                 ", children=" + children +
                 ", capacity=" + capacity +
                 ", nodeMBR=" + nodeMBR +
-                ", nodeData=" + nodeData +
+                ", nodeData=" + entryData +
                 ", mbr=" + Arrays.toString(dataMBRs) +
                 ", identifiers=" + Arrays.toString(dataIdentifiers) +
                 ", dataLength=" + Arrays.toString(dataLengths) +
@@ -1930,7 +1968,7 @@ public abstract class BaseNode implements INode {
           .append("\t children=").append(children).append("\n")
           .append("\t capacity=").append(capacity).append("\n")
           .append("\t nodeMBR=").append(nodeMBR).append("\n")
-          .append("\t nodeData=").append(nodeData).append("\n")
+          .append("\t nodeData=").append(entryData).append("\n")
           .append("\t mbr=").append(Arrays.toString(dataMBRs)).append("\n")
           .append("\t identifiers=").append(Arrays.toString(dataIdentifiers)).append("\n")
           .append("\t dataLength=").append(Arrays.toString(dataLengths)).append("\n")
