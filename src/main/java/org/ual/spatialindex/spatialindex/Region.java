@@ -68,6 +68,27 @@ public class Region implements IShape
         return new Region(low, high);
     }
 
+    /**
+     * Expands the MBR by a given epsilon value in all dimensions.
+     * @param epsilon The amount to expand the MBR in each dimension.
+     * @return A new Region that represents the expanded MBR.
+     */
+    public Region expandMBR(double epsilon) {
+        if (epsilon < 0) {
+            throw new IllegalArgumentException("Epsilon must be non-negative.");
+        }
+
+        double[] newLow = new double[low.length];
+        double[] newHigh = new double[high.length];
+
+        for (int cIndex = 0; cIndex < low.length; cIndex++) {
+            newLow[cIndex] = low[cIndex] - epsilon;
+            newHigh[cIndex] = high[cIndex] + epsilon;
+        }
+
+        return new Region(newLow, newHigh);
+    }
+
     public boolean equals(Object o)
     {
         if (o instanceof Region)
@@ -406,5 +427,47 @@ public class Region implements IShape
         for (int cIndex = 0; cIndex < high.length; cIndex++) s += high[cIndex] + " ";
 
         return s;
+    }
+
+    public double getMinX() {
+        if (low.length == 0) {
+            throw new IllegalStateException("Region has no dimensions.");
+        }
+        return low[0];
+    }
+
+    public double getMinY() {
+        if (low.length < 2) {
+            throw new IllegalStateException("Region has no Y dimension.");
+        }
+        return low[1];
+    }
+
+    public double getMaxX() {
+        if (low.length == 0) {
+            throw new IllegalStateException("Region has no dimensions.");
+        }
+        return high[0];
+    }
+
+    public double getMaxY() {
+        if (low.length < 2) {
+            throw new IllegalStateException("Region has no Y dimension.");
+        }
+        return high[1];
+    }
+
+    public double getCenterX() {
+        if (low.length == 0) {
+            throw new IllegalStateException("Region has no dimensions.");
+        }
+        return (low[0] + high[0]) / 2.0;
+    }
+
+    public double getCenterY() {
+        if (low.length < 2) {
+            throw new IllegalStateException("Region has no Y dimension.");
+        }
+        return (low[1] + high[1]) / 2.0;
     }
 }
