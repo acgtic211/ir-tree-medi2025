@@ -46,6 +46,7 @@ public class OldMain {
 
     static DatasetParameters parameters;
     static Dataset dataset;
+    static boolean writeQueryResults = false; // Write query results to disk
 
     // Results and Temp paths
     static String tempDirectoryPath = "src/main/resources/temp/";
@@ -237,7 +238,7 @@ public class OldMain {
         //                       QUERIES                          //
         // ****************************************************** //
 
-        QueryLogic queryLogic = new QueryLogic(indexLogic, statisticsLogic, resultsDirectoryPath, parameters, true);
+        QueryLogic queryLogic = new QueryLogic(indexLogic, statisticsLogic, resultsDirectoryPath, parameters, writeQueryResults);
         queryLogic.initQueryVariables(groupSizes, groupSizeDefault, mPercentages, mPercentageDefault, numberOfKeywords, numberOfKeywordsDefault,
                 querySpaceAreaPercentages, querySpaceAreaPercentageDefault, keywordSpaceSizePercentages, keywordSpaceSizePercentageDefault, topks, topkDefault,
                 alphas, alphaDefault, radius, radiusDefault, numberOfQueries);
@@ -391,11 +392,11 @@ public class OldMain {
     public static void chooseDataSetMenu() {
         System.out.println("\nChoose dataset:");
         System.out.println("-------------------------\n");
-        System.out.println("\t1 - Postal codes");
-        System.out.println("\t2 - Sports");
-        System.out.println("\t3 - Parks");
-        System.out.println("\t4 - Hotel");
-        System.out.println("\t5 - Test");
+        System.out.println("\t1 - Postal codes (171K)");
+        System.out.println("\t2 - Sports (1.75M)");
+        System.out.println("\t3 - Parks (9.96M)");
+        System.out.println("\t4 - Hotels (20K)");
+        System.out.println("\t5 - Test (10)");
         System.out.println("\t");
         System.out.println("\t0 - Quit");
         System.out.println("-------------------------\n");
