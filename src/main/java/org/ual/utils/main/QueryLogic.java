@@ -607,7 +607,7 @@ public class QueryLogic {
         if (joinQueryType == JoinQueryType.STSJ) {
             List<SKJoinQuery> queries = queryGenerator.generateJoinSKQueries(numberOfQueries, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);
             for (SKJoinQuery q : queries) {
-                List<SKJoinQuery.Result> results = tree.selfJoinSKQueryTestWithMergedInvLists(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity);
+                List<SKJoinQuery.Result> results = tree.selfJoinSKQueryTestWithPlainSweep(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity);
                 if (writeQueriesToDisk) {
                     resultWriter.writeSKJOINResult(results);
                 }
