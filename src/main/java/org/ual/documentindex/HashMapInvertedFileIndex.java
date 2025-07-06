@@ -377,7 +377,23 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
     // Textual Relevancy Calculation
     //======================================================
 
-    // TODO IMPROVEMENT
+    /**
+      * Calculates the textual relevancy scores between two nodes based on their inverted lists.
+      * This method computes a weighted sum of scores for documents that match the specified keywords
+      * by combining the inverted lists from both nodes.
+      *<p>
+      * For each document D and keyword K:
+      * score(D) = sum(weight(K) * termWeight(D,K))
+      * where weight(K) is the query weight and termWeight(D,K) is the document's term weight.
+      *
+      * @param nodeId1        ID of the first node
+      * @param nodeId2        ID of the second node
+      * @param keywords       List of term IDs to search for in both nodes
+      * @param keywordWeights List of weights corresponding to each keyword in the query
+      * @return A map where keys are document IDs and values are their combined relevancy scores.
+      *         Documents not containing any keywords will be excluded from the results.
+      */
+    @Override
     public HashMap<Integer, Double> calculateTextualRelevancy(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights) {
         HashMap<Integer, InvertedListEntry> list1 = nodeInvListStorage.get(nodeId1);
         HashMap<Integer, InvertedListEntry> list2 = nodeInvListStorage.get(nodeId2);
@@ -401,6 +417,17 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
         return relevancyScores;
     }
 
+
+    /**
+      * Processes keywords for a given inverted list and updates relevancy scores.
+      * This method iterates through the keywords, retrieves their postings from the inverted list,
+      * and accumulates scores for each document based on the term weights.
+      *
+      * @param invertedList    The inverted list to process
+      * @param keywords        List of term IDs to search for
+      * @param keywordWeights  List of weights corresponding to each keyword
+      * @param relevancyScores Map to accumulate relevancy scores for documents
+      */
     private void processKeywordsForList(HashMap<Integer, InvertedListEntry> invertedList,
                                        List<Integer> keywords, List<Double> keywordWeights,
                                        HashMap<Integer, Double> relevancyScores) {
@@ -418,6 +445,105 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
             }
         }
     }
+
+    /**
+      * Calculates the textual relevancy scores between two nodes with cluster enhancement.
+      * This method computes a weighted sum of scores for documents that match the specified keywords
+      * by combining the inverted lists from both nodes, considering document clusters.
+      * <p>
+      * For each document D and keyword K:
+      * score(D) = max(clusterScore(D, K)) for all clusters
+      * where clusterScore(D, K) is the score for document D in cluster C for keyword K.
+      *
+      * @param nodeId1        ID of the first node
+      * @param nodeId2        ID of the second node
+      * @param keywords       List of term IDs to search for in both nodes
+      * @param keywordWeights List of weights corresponding to each keyword in the query
+      * @return A map where keys are document IDs and values are their combined relevancy scores.
+      *         Documents not containing any keywords will be excluded from the results.
+      */
+    @Override
+    public HashMap<Integer, Double> calculateTextualRelevancyClusterEnhance(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights) {
+        HashMap<Integer, InvertedListEntry> list1 = nodeInvListStorage.get(nodeId1);
+        HashMap<Integer, InvertedListEntry> list2 = nodeInvListStorage.get(nodeId2);
+
+        // Early return if either list is null
+        if (list1 == null && list2 == null) {
+            return new HashMap<>();
+        }
+
+        // If numberOfClusters is not positive, use standard calculateTextualRelevancy as fallback
+        if (this.numberOfClusters <= 0) {
+            logger.warn("calculateTextualRelevancyClusterEnhance called with numberOfClusters <= 0. Falling back to standard calculateTextualRelevancy.");
+            return calculateTextualRelevancy(nodeId1, nodeId2, keywords, keywordWeights);
+        }
+
+        HashMap<Integer, Double> relevancyScores = new HashMap<>();
+
+        // Process keywords for each list separately to avoid unnecessary merging
+        if (list1 != null) {
+            processKeywordsForListClusterEnhance(list1, keywords, keywordWeights, relevancyScores);
+        }
+
+        if (list2 != null && nodeId1 != nodeId2) {
+            processKeywordsForListClusterEnhance(list2, keywords, keywordWeights, relevancyScores);
+        }
+
+        return relevancyScores;
+    }
+
+
+    /**
+     * Processes keywords for a given inverted list with cluster enhancement and updates relevancy scores.
+     * This method iterates through the keywords, retrieves their postings from the inverted list,
+     * and accumulates scores for each document based on the term weights and cluster assignments.
+     *
+     * @param invertedList    The inverted list to process
+     * @param keywords        List of term IDs to search for
+     * @param keywordWeights  List of weights corresponding to each keyword
+     * @param relevancyScores Map to accumulate relevancy scores for documents
+     */
+    private void processKeywordsForListClusterEnhance(HashMap<Integer, InvertedListEntry> invertedList,
+                                                      List<Integer> keywords, List<Double> keywordWeights,
+                                                      HashMap<Integer, Double> relevancyScores) {
+        // Stores docId -> array_of_scores_per_cluster
+        HashMap<Integer, double[]> docClusterScores = new HashMap<>();
+
+        for (int i = 0; i < keywords.size(); i++) {
+            int keyword = keywords.get(i);
+            double weight = keywordWeights.get(i);
+
+            InvertedListEntry entry = invertedList.get(keyword);
+            if (entry == null || entry.pl.isEmpty()) {
+                continue;
+            }
+
+            for (PlEntry posting : entry.pl) {
+                if (posting.cluster < 0 || posting.cluster >= this.numberOfClusters) {
+                    logger.warn("Invalid cluster ID {} for document {}, term {}. Skipping entry.",
+                            posting.cluster, posting.documentId, keyword);
+                    continue;
+                }
+
+                // Add score to the appropriate cluster for this document
+                double[] scoresForDoc = docClusterScores.computeIfAbsent(posting.documentId,
+                        k -> new double[this.numberOfClusters]);
+                scoresForDoc[posting.cluster] += posting.weight * weight;
+            }
+        }
+
+        // Find the maximum score across clusters for each document
+        for (Map.Entry<Integer, double[]> entry : docClusterScores.entrySet()) {
+            int docId = entry.getKey();
+            double[] scores = entry.getValue();
+            double maxScore = Arrays.stream(scores).max().orElse(0.0);
+
+            if (maxScore > 0) {
+                relevancyScores.merge(docId, maxScore, Double::sum);
+            }
+        }
+    }
+
 
 
     // TODO TESTING

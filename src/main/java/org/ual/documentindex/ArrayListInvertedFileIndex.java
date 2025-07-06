@@ -140,6 +140,11 @@ public class ArrayListInvertedFileIndex implements IDocumentIndex{
         throw new NotImplementedException();
     }
 
+    @Override
+    public HashMap<Integer, Double> calculateTextualRelevancyClusterEnhance(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights) {
+        throw new NotImplementedException();
+    }
+
 
     /**
      * Retrieves the posting list for a given keyword in a specific node
