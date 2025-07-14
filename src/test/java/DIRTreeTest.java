@@ -83,7 +83,7 @@ class DIRTreeTest {
         sampleSpatialObjects.put(8, new Point(new double[]{60.0, 60.0})); // doc8
 
         sampleTextualObjects = new HashMap<>();
-        sampleTextualObjects.put(1, new ArrayList<>(Arrays.asList(101, 102, 101)));
+        sampleTextualObjects.put(1, new ArrayList<>(Arrays.asList(101, 102, 103)));
         sampleTextualObjects.put(2, new ArrayList<>(Arrays.asList(102, 103)));
         sampleTextualObjects.put(3, new ArrayList<>(Arrays.asList(101, 103, 104)));
         sampleTextualObjects.put(4, new ArrayList<>(Collections.singletonList(105)));
@@ -121,9 +121,9 @@ class DIRTreeTest {
         assertTrue(stats.getNumberOfData() >= sampleSpatialObjects.size(), "Tree should contain the inserted spatial objects.");
 
         assertTrue(weightStore.getSize() > 0, "Weights should have been computed and stored.");
-        assertEquals(sampleTextualObjects.keySet().size(), weightStore.getSize(), "Weight store should have an entry for each document with text.");
+        assertEquals(sampleTextualObjects.size(), weightStore.getSize(), "Weight store should have an entry for each document with text.");
 
-        assertTrue(documentIndex.getTotalDocuments() >= sampleTextualObjects.keySet().size(), "Total documents in index should be >= original documents, as it may include pseudo-documents for nodes.");
+        assertTrue(documentIndex.getTotalDocuments() >= sampleTextualObjects.size(), "Total documents in index should be >= original documents, as it may include pseudo-documents for nodes.");
         assertTrue(documentIndex.getDocumentFrequency(101) > 0, "Term 101 should be in the document index.");
     }
 

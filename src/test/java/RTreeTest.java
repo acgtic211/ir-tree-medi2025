@@ -3,6 +3,7 @@
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.ual.spatialindex.rtree.RTree; // Class under test
+import org.ual.spatialindex.rtreebase.BaseNode;
 import org.ual.spatialindex.spatialindex.*;
 import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.NodeStorageManager;
@@ -702,7 +703,7 @@ public class RTreeTest {
         INode root = rtree.getRoot();
         assertNotNull(root, "Root should not be null after insertion.");
         assertTrue(root.isLeaf(), "Root should be a leaf for a single item tree with small capacity.");
-        assertEquals(1, root.getChildrenCount()); // Contains the single data entry
+        assertEquals(1, ((BaseNode)root).getChildrenCount()); // Contains the single data entry
     }
 
     @Test

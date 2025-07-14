@@ -455,7 +455,7 @@ class IRTreeTest {
         System.out.println("Distance: " + node.getChildMBR(idd1).getMinimumDistance(node.getChildMBR(idd2)));
 
         // Execute the self-join query
-        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, maxDistance, textualThreshold);
+        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, maxDistance, textualThreshold, false);
         //List<SKJoinQuery.Result> results = tree.selfJoinSKQueryTestWithMergedInvLists(documentIndex, joinQuery, maxDistance, textualThreshold);
 
         // Print all pairs for debugging
@@ -552,13 +552,13 @@ class IRTreeTest {
         // Alpha=0.8 means spatial proximity is more important in combined score
         tree.setAlphaDistribution(0.8f);
         SKJoinQuery spatialFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryBestFirst(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold);
+        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryBestFirst(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, true);
         assertFalse(spatialResults.isEmpty(), "Spatial-focused query should return results");
 
         // Alpha=0.2 means textual relevance is more important in combined score
         tree.setAlphaDistribution(0.2f);
         SKJoinQuery textualFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryBestFirst(documentIndex, textualFocusedQuery, maxDistance, textualThreshold);
+        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryBestFirst(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, true);
         assertFalse(textualResults.isEmpty(), "Textual-focused query should return results");
 
         // Reset alpha back to default for remaining tests
@@ -569,7 +569,7 @@ class IRTreeTest {
 
         // Test with smaller distance threshold
         float smallerDistance = 10.0f;
-        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, smallerDistance, 0.5f);
+        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, smallerDistance, 0.5f, true);
         assertNotNull(limitedResults);
         assertTrue(limitedResults.size() < results.size(),
                 "Smaller distance threshold should return fewer results");
@@ -579,13 +579,13 @@ class IRTreeTest {
         ArrayList<Double> rareKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
         SKJoinQuery rareQuery = new SKJoinQuery(2, 0.5, queryLocation, rareKeywords, rareKeywordWeights);
 
-        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryBestFirst(documentIndex, rareQuery, maxDistance, 0.5f);
+        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryBestFirst(documentIndex, rareQuery, maxDistance, 0.5f, true);
         assertTrue(rareResults.isEmpty() || rareResults.size() < results.size(),
                 "Query with rare keywords should return fewer results");
 
         // Test edge case: very large distance
         float veryLargeDistance = 1000.0f;
-        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, veryLargeDistance, 0.5f);
+        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, veryLargeDistance, 0.5f, true);
         assertNotNull(allPairsResults);
         assertTrue(allPairsResults.size() >= results.size(),
                 "Very large distance should return at least as many results as standard distance");
@@ -595,7 +595,7 @@ class IRTreeTest {
         ArrayList<Double> emptyWeights = new ArrayList<>();
         SKJoinQuery emptyQuery = new SKJoinQuery(3, 0.5, queryLocation, emptyKeywords, emptyWeights);
 
-        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryBestFirst(documentIndex, emptyQuery, maxDistance, 0.5f);
+        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryBestFirst(documentIndex, emptyQuery, maxDistance, 0.5f, true);
         assertTrue(emptyResults.isEmpty(),
                 "Query with empty keyword list should return no results");
     }
@@ -619,7 +619,7 @@ class IRTreeTest {
         System.out.println("Distance: " + node.getChildMBR(idd1).getMinimumDistance(node.getChildMBR(idd2)));
 
         // Execute the self-join query
-        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, maxDistance, textualThreshold);
+        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, maxDistance, textualThreshold, false, true);
         //List<SKJoinQuery.Result> results = tree.selfJoinSKQueryTestWithMergedInvLists(documentIndex, joinQuery, maxDistance, textualThreshold);
 
         // Print all pairs for debugging
@@ -716,13 +716,13 @@ class IRTreeTest {
         // Alpha=0.8 means spatial proximity is more important in combined score
         tree.setAlphaDistribution(0.8f);
         SKJoinQuery spatialFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryRecursive(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold);
+        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryRecursive(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, false, true);
         assertFalse(spatialResults.isEmpty(), "Spatial-focused query should return results");
 
         // Alpha=0.2 means textual relevance is more important in combined score
         tree.setAlphaDistribution(0.2f);
         SKJoinQuery textualFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryRecursive(documentIndex, textualFocusedQuery, maxDistance, textualThreshold);
+        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryRecursive(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, false, true);
         assertFalse(textualResults.isEmpty(), "Textual-focused query should return results");
 
         // Reset alpha back to default for remaining tests
@@ -733,7 +733,7 @@ class IRTreeTest {
 
         // Test with smaller distance threshold
         float smallerDistance = 10.0f;
-        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, smallerDistance, 0.5f);
+        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, smallerDistance, 0.5f, false, true);
         assertNotNull(limitedResults);
         assertTrue(limitedResults.size() < results.size(),
                 "Smaller distance threshold should return fewer results");
@@ -743,13 +743,13 @@ class IRTreeTest {
         ArrayList<Double> rareKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
         SKJoinQuery rareQuery = new SKJoinQuery(2, 0.5, queryLocation, rareKeywords, rareKeywordWeights);
 
-        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryRecursive(documentIndex, rareQuery, maxDistance, 0.5f);
+        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryRecursive(documentIndex, rareQuery, maxDistance, 0.5f, false, true);
         assertTrue(rareResults.isEmpty() || rareResults.size() < results.size(),
                 "Query with rare keywords should return fewer results");
 
         // Test edge case: very large distance
         float veryLargeDistance = 1000.0f;
-        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, veryLargeDistance, 0.5f);
+        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, veryLargeDistance, 0.5f, false, true);
         assertNotNull(allPairsResults);
         assertTrue(allPairsResults.size() >= results.size(),
                 "Very large distance should return at least as many results as standard distance");
@@ -759,7 +759,7 @@ class IRTreeTest {
         ArrayList<Double> emptyWeights = new ArrayList<>();
         SKJoinQuery emptyQuery = new SKJoinQuery(3, 0.5, queryLocation, emptyKeywords, emptyWeights);
 
-        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryRecursive(documentIndex, emptyQuery, maxDistance, 0.5f);
+        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryRecursive(documentIndex, emptyQuery, maxDistance, 0.5f, false, true);
         assertTrue(emptyResults.isEmpty(),
                 "Query with empty keyword list should return no results");
     }
@@ -784,7 +784,7 @@ class IRTreeTest {
         System.out.println("Distance: " + node.getChildMBR(idd1).getMinimumDistance(node.getChildMBR(idd2)));
 
         // Execute the self-join query
-        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, joinQuery, maxDistance, textualThreshold);
+        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, joinQuery, maxDistance, textualThreshold, false);
         //List<SKJoinQuery.Result> results = tree.selfJoinSKQueryTestWithMergedInvLists(documentIndex, joinQuery, maxDistance, textualThreshold);
 
         // Print all pairs for debugging
@@ -881,13 +881,13 @@ class IRTreeTest {
         // Alpha=0.8 means spatial proximity is more important in combined score
         tree.setAlphaDistribution(0.8f);
         SKJoinQuery spatialFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold);
+        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, false);
         assertFalse(spatialResults.isEmpty(), "Spatial-focused query should return results");
 
         // Alpha=0.2 means textual relevance is more important in combined score
         tree.setAlphaDistribution(0.2f);
         SKJoinQuery textualFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, textualFocusedQuery, maxDistance, textualThreshold);
+        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, false);
         assertFalse(textualResults.isEmpty(), "Textual-focused query should return results");
 
         // Reset alpha back to default for remaining tests
@@ -898,7 +898,7 @@ class IRTreeTest {
 
         // Test with smaller distance threshold
         float smallerDistance = 10.0f;
-        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, joinQuery, smallerDistance, 0.5f);
+        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, joinQuery, smallerDistance, 0.5f, false);
         assertNotNull(limitedResults);
         assertTrue(limitedResults.size() < results.size(),
                 "Smaller distance threshold should return fewer results");
@@ -908,13 +908,13 @@ class IRTreeTest {
         ArrayList<Double> rareKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
         SKJoinQuery rareQuery = new SKJoinQuery(2, 0.5, queryLocation, rareKeywords, rareKeywordWeights);
 
-        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, rareQuery, maxDistance, 0.5f);
+        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, rareQuery, maxDistance, 0.5f, false);
         assertTrue(rareResults.isEmpty() || rareResults.size() < results.size(),
                 "Query with rare keywords should return fewer results");
 
         // Test edge case: very large distance
         float veryLargeDistance = 1000.0f;
-        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, joinQuery, veryLargeDistance, 0.5f);
+        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, joinQuery, veryLargeDistance, 0.5f, false);
         assertNotNull(allPairsResults);
         assertTrue(allPairsResults.size() >= results.size(),
                 "Very large distance should return at least as many results as standard distance");
@@ -924,7 +924,9 @@ class IRTreeTest {
         ArrayList<Double> emptyWeights = new ArrayList<>();
         SKJoinQuery emptyQuery = new SKJoinQuery(3, 0.5, queryLocation, emptyKeywords, emptyWeights);
 
-        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, emptyQuery, maxDistance, 0.5f);
+        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryTestWithPlainSweep(documentIndex, emptyQuery, maxDistance, 0.5f, false);
+         // Using false for the last parameter to indicate we are not using merged inverted lists
+         // This is consistent with the method signature in IRTree.java
         assertTrue(emptyResults.isEmpty(),
                 "Query with empty keyword list should return no results");
     }
