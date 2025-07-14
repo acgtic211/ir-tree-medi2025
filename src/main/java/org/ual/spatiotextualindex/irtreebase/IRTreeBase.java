@@ -853,6 +853,13 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
     //====================================== JOIN SK Queries ===================================
     //==========================================================================================
 
+
+    private float adjustTextualThreshold(float originalThreshold, int keywordCount) {
+        // Reduce threshold as keyword count increases
+        float adjustmentFactor = Math.max(0.1f, 1.0f / (float) Math.sqrt(keywordCount)); // 0,3f - 1.0f
+        return originalThreshold * adjustmentFactor;
+    }
+
     // TODO: IMPORTANT: Change method call in QueryLogic, line 599, to swap methods
 
     /**
@@ -874,14 +881,16 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
      */
     @Override
     public List<SKJoinQuery.Result> selfJoinSKQueryBestFirst(IDocumentIndex invertedFile, SKJoinQuery query,
-                                                             float spatialThreshold, float textualThreshold) {
+                                                             float spatialThreshold, float textualThreshold,
+                                                             boolean adjustTextualThreshold) {
         // Initialize priority queue for best-first traversal
         PriorityQueue<NNEntryPair> queue = new PriorityQueue<>(new NNEntryPairComparator());
         queue.add(new NNEntryPair(new RtreeEntry(rootID, false), new RtreeEntry(rootID, false), 0.0, 0.0, 0.0));
 
         // Track results and threshold
         List<SKJoinQuery.Result> results = new ArrayList<>();
-        double combinedThreshold = combinedScore(spatialThreshold, textualThreshold);
+        float adjustedTextualThreshold = (adjustTextualThreshold)? adjustTextualThreshold(textualThreshold, query.keywords.size()) : textualThreshold;
+        double combinedThreshold = combinedScore(spatialThreshold, adjustedTextualThreshold);
         logger.debug("Combined Threshold: {}", combinedThreshold);
 
         // Set for tracking processed pairs to avoid duplicates
@@ -906,7 +915,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
                 // Skip self-joins and pairs with invalid scores
                 if (id1 == id2 || currentEntry.combinedCost == 0.0 ||
                     currentEntry.spatialCost > spatialThreshold ||
-                    currentEntry.textualCost < textualThreshold) {
+                    currentEntry.textualCost < adjustedTextualThreshold) {
                     continue;
                 }
 
@@ -972,7 +981,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
 
                         // Calculate textual similarity
                         double textualSimilarity = 1.0;
-                        if (textualThreshold > 0) {
+                        if (adjustedTextualThreshold > 0) {
                             double irScore = Math.min(relevanceScores.getOrDefault(childId1, 0.0),
                                                     relevanceScores.getOrDefault(childId2, 0.0));
 
@@ -984,7 +993,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
                             textualSimilarity = irScore;
 
                             // Skip if textual similarity doesn't meet threshold
-                            if (textualSimilarity < textualThreshold) {
+                            if (textualSimilarity < adjustedTextualThreshold) {
                                 continue;
                             }
                         }
@@ -1013,6 +1022,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
 
         // Sort results by combined score (best first)
         Collections.sort(results, Collections.reverseOrder());
+        System.out.println("Number of results: " + results.size());
         return results;
     }
 
@@ -1022,14 +1032,16 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
     //=================================== Testing PlainSweep Methods ===========================
     //==========================================================================================
     public List<SKJoinQuery.Result> selfJoinSKQueryTestWithPlainSweep(IDocumentIndex invertedFile, SKJoinQuery query,
-                                                                         float spatialThreshold, float textualThreshold) {
+                                                                         float spatialThreshold, float textualThreshold,
+                                                                      boolean adjustTextualThreshold) {
         // Initialize priority queue for best-first traversal
         PriorityQueue<NNEntryPair> queue = new PriorityQueue<>(new NNEntryPairComparator());
         queue.add(new NNEntryPair(new RtreeEntry(rootID, false), new RtreeEntry(rootID, false), 0.0, 0.0, 0.0));
 
         // Track results and threshold
         List<SKJoinQuery.Result> results = new ArrayList<>();
-        double combinedThreshold = combinedScore(spatialThreshold, textualThreshold);
+        double adjustedTextualThreshold = (adjustTextualThreshold)? adjustTextualThreshold(textualThreshold, query.keywords.size()): textualThreshold;
+        double combinedThreshold = combinedScore(spatialThreshold, adjustedTextualThreshold);
         logger.debug("Combined Threshold: {}", combinedThreshold);
 
         // Set for tracking processed pairs to avoid duplicates
@@ -1054,7 +1066,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
                 // Skip self-joins and pairs with invalid scores
                 if (id1 == id2 || currentEntry.combinedCost == 0.0 ||
                     currentEntry.spatialCost > spatialThreshold ||
-                    currentEntry.textualCost < textualThreshold) {
+                    currentEntry.textualCost < adjustedTextualThreshold) {
                     continue;
                 }
 
@@ -1080,7 +1092,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
 
                 HashMap<Integer, Double> relevanceScores = null;
 
-                if (textualThreshold > 0) {
+                if (adjustedTextualThreshold > 0) {
                     // Calculate textual similarity bounds for the pair of nodes
                     if (numberOfClusters > 0) {
                         relevanceScores = invertedFile.calculateTextualRelevancyClusterEnhance(
@@ -1099,7 +1111,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
 
                 // Apply plane-sweep algorithm for efficient spatial join processing
                 List<SKJoinQuery.Result> candidatePairs = planeSweepJoin(node1, node2, spatialThreshold,
-                                                                       textualThreshold, relevanceScores, query);
+                        (float) adjustedTextualThreshold, relevanceScores, query);
 
                 // Process candidate pairs from plane-sweep
                 for (SKJoinQuery.Result candidate : candidatePairs) {
@@ -1126,6 +1138,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
 
         // Sort results by combined score (best first)
         Collections.sort(results, Collections.reverseOrder());
+        System.out.println("Number of results: " + results.size());
         return results;
     }
 
@@ -1140,34 +1153,34 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
         List<SKJoinQuery.Result> candidates = new ArrayList<>();
 
         // Create sweep events for both nodes
-        List<SweepEvent> events = new ArrayList<>();
+        List<SweepEventHelper> events = new ArrayList<>();
 
         // Add events for node1 children (start events)
         for (int i = 0; i < node1.getChildrenCount(); i++) {
             int childId = node1.getChildIdentifier(i);
             IShape mbr = node1.getChildMBR(i);
-            events.add(new SweepEvent(childId, mbr, true, i, 1)); // node1 = source 1
+            events.add(new SweepEventHelper(childId, mbr, true, i, 1)); // node1 = source 1
         }
 
         // Add events for node2 children (start events)
         for (int j = 0; j < node2.getChildrenCount(); j++) {
             int childId = node2.getChildIdentifier(j);
             IShape mbr = node2.getChildMBR(j);
-            events.add(new SweepEvent(childId, mbr, true, j, 2)); // node2 = source 2
+            events.add(new SweepEventHelper(childId, mbr, true, j, 2)); // node2 = source 2
         }
 
         // Sort events by x-coordinate (sweep line moves left to right)
         events.sort((e1, e2) -> Double.compare(e1.mbr.getMBR().getMinX(), e2.mbr.getMBR().getMinX()));
 
         // Active set to track currently active MBRs from both nodes
-        List<SweepEvent> activeNode1 = new ArrayList<>();
-        List<SweepEvent> activeNode2 = new ArrayList<>();
+        List<SweepEventHelper> activeNode1 = new ArrayList<>();
+        List<SweepEventHelper> activeNode2 = new ArrayList<>();
 
         // Process events in sweep order
-        for (SweepEvent event : events) {
+        for (SweepEventHelper event : events) {
             if (event.source == 1) {
                 // Process node1 child against all active node2 children
-                for (SweepEvent activeEvent : activeNode2) {
+                for (SweepEventHelper activeEvent : activeNode2) {
                     if (shouldProcessPair(event, activeEvent, spatialThreshold)) {
                         SKJoinQuery.Result candidate = createCandidate(event, activeEvent, node1, node2,
                                                                      spatialThreshold, textualThreshold,
@@ -1180,7 +1193,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
                 activeNode1.add(event);
             } else {
                 // Process node2 child against all active node1 children
-                for (SweepEvent activeEvent : activeNode1) {
+                for (SweepEventHelper activeEvent : activeNode1) {
                     if (shouldProcessPair(activeEvent, event, spatialThreshold)) {
                         SKJoinQuery.Result candidate = createCandidate(activeEvent, event, node1, node2,
                                                                      spatialThreshold, textualThreshold,
@@ -1205,7 +1218,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
     /**
      * Determines if a pair of sweep events should be processed based on spatial proximity.
      */
-    private boolean shouldProcessPair(SweepEvent event1, SweepEvent event2, float spatialThreshold) {
+    private boolean shouldProcessPair(SweepEventHelper event1, SweepEventHelper event2, float spatialThreshold) {
         // Quick x-axis distance check
         double xDist = Math.abs(event1.mbr.getMBR().getCenterX() - event2.mbr.getMBR().getCenterX());
         if (xDist > spatialThreshold) {
@@ -1224,7 +1237,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
     /**
      * Creates a candidate result from two sweep events if they satisfy all criteria.
      */
-    private SKJoinQuery.Result createCandidate(SweepEvent event1, SweepEvent event2, BaseNode node1, BaseNode node2,
+    private SKJoinQuery.Result createCandidate(SweepEventHelper event1, SweepEventHelper event2, BaseNode node1, BaseNode node2,
                                              float spatialThreshold, float textualThreshold,
                                              HashMap<Integer, Double> relevanceScores) {
         int childId1 = event1.childId;
@@ -1268,14 +1281,14 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
     /**
      * Helper class for plane-sweep algorithm events.
      */
-    private static class SweepEvent {
+    private static class SweepEventHelper {
         final int childId;
         final IShape mbr;
         final boolean isStart;
         final int index;
         final int source; // 1 for node1, 2 for node2
 
-        SweepEvent(int childId, IShape mbr, boolean isStart, int index, int source) {
+        SweepEventHelper(int childId, IShape mbr, boolean isStart, int index, int source) {
             this.childId = childId;
             this.mbr = mbr;
             this.isStart = isStart;
@@ -1290,6 +1303,8 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
     //==========================================================================================
     //=================================== Recursive JOIN =======================================
     //==========================================================================================
+
+    boolean usePlaneSweep = false;
 
     /**
       * Performs a recursive self-join SK query using a depth-first traversal strategy.
@@ -1312,8 +1327,10 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
       */
     @Override
     public List<SKJoinQuery.Result> selfJoinSKQueryRecursive(IDocumentIndex invertedFile, SKJoinQuery query,
-                                                             float spatialThreshold, float textualThreshold) {
+                                                             float spatialThreshold, float textualThreshold,
+                                                             boolean adjustTextualThreshold, boolean usePlaneSweep) {
         List<SKJoinQuery.Result> results = new ArrayList<>();
+        this.usePlaneSweep = usePlaneSweep;
 
         // Start recursive traversal from root
         NNEntryPair rootEntry = new NNEntryPair(
@@ -1322,10 +1339,12 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
             0.0, 0.0, 0.0
         );
 
-        selfJoinSKQueryRecursiveTraversal(rootEntry, invertedFile, query, spatialThreshold, textualThreshold, results);
+        float adjustedTextualThreshold = (adjustTextualThreshold) ? adjustTextualThreshold(textualThreshold, query.keywords.size()) : textualThreshold;
+        selfJoinSKQueryRecursiveTraversal(rootEntry, invertedFile, query, spatialThreshold, adjustedTextualThreshold, results);
 
         // Sort results by combined score (best first)
         Collections.sort(results, Collections.reverseOrder());
+        System.out.println("Number of results: " + results.size());
         return results;
     }
 
@@ -1344,167 +1363,378 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
     private void selfJoinSKQueryRecursiveTraversal(NNEntryPair pairEntry, IDocumentIndex invertedFile,
                                                    SKJoinQuery query, float spatialThreshold, float textualThreshold,
                                                    List<SKJoinQuery.Result> results) {
-            RtreeEntry rtentryX = pairEntry.entry1;
-            RtreeEntry rtentryY = pairEntry.entry2;
+        RtreeEntry rtentryX = pairEntry.entry1;
+        RtreeEntry rtentryY = pairEntry.entry2;
 
-            numOfVisitedNodes += 2;
+        numOfVisitedNodes += 2;
 
-            BaseNode nodeX = readNode(rtentryX.getIdentifier());
-            BaseNode nodeY = readNode(rtentryY.getIdentifier());
+        BaseNode nodeX = readNode(rtentryX.getIdentifier());
+        BaseNode nodeY = readNode(rtentryY.getIdentifier());
 
-            boolean isSelfJoin = (rtentryX.getIdentifier() == rtentryY.getIdentifier());
+        boolean isSelfJoin = (rtentryX.getIdentifier() == rtentryY.getIdentifier());
 
-            // Base case: both nodes are leaf nodes
-            if (nodeX.isLeaf() && nodeY.isLeaf()) {
-                processLeafNodes(nodeX, nodeY, isSelfJoin, invertedFile, query, spatialThreshold, textualThreshold, results);
-                return;
-            }
+        // Base case: both nodes are leaf nodes
+        if (nodeX.isLeaf() && nodeY.isLeaf()) {
+            processLeafNodes(nodeX, nodeY, isSelfJoin, invertedFile, query, spatialThreshold, textualThreshold, results);
+            return;
+        }
 
-            // Early spatial pruning for internal nodes
-            if (nodeX.getMBR().getMinimumDistance(nodeY.getMBR()) > spatialThreshold) {
-                return;
-            }
+        // Early spatial pruning for internal nodes
+        if (nodeX.getMBR().getMinimumDistance(nodeY.getMBR()) > spatialThreshold) {
+            return;
+        }
 
+        if (usePlaneSweep) {
+            processInternalNodesWithPlainSweep(nodeX, nodeY, invertedFile, query,
+                    spatialThreshold, textualThreshold, results);
+        } else {
             // Process internal node pairs
             processInternalNodes(nodeX, nodeY, invertedFile, query, spatialThreshold, textualThreshold, results);
         }
+    }
 
-        /**
-         * Processes pairs of leaf nodes and accumulates results based on spatial and textual thresholds.
-         * This method handles the actual data objects (POIs) and applies the necessary filtering.
-         *
-         * @param nodeX The first leaf node being processed
-         * @param nodeY The second leaf node being processed
-         * @param isSelfJoin Indicates if this is a self-join operation
-         * @param invertedFile The inverted file index used for textual relevance calculation
-         * @param query The query object containing keywords and weights
-         * @param spatialThreshold Maximum spatial distance between pairs
-         * @param textualThreshold Minimum textual similarity between pairs
-         * @param results List to accumulate results
-         */
-        private void processLeafNodes(BaseNode nodeX, BaseNode nodeY, boolean isSelfJoin,
+    /**
+     * Processes pairs of leaf nodes and accumulates results based on spatial and textual thresholds.
+     * This method handles the actual data objects (POIs) and applies the necessary filtering.
+     *
+     * @param nodeX The first leaf node being processed
+     * @param nodeY The second leaf node being processed
+     * @param isSelfJoin Indicates if this is a self-join operation
+     * @param invertedFile The inverted file index used for textual relevance calculation
+     * @param query The query object containing keywords and weights
+     * @param spatialThreshold Maximum spatial distance between pairs
+     * @param textualThreshold Minimum textual similarity between pairs
+     * @param results List to accumulate results
+     */
+    private void processLeafNodes(BaseNode nodeX, BaseNode nodeY, boolean isSelfJoin,
+                                  IDocumentIndex invertedFile, SKJoinQuery query,
+                                  float spatialThreshold, float textualThreshold,
+                                  List<SKJoinQuery.Result> results) {
+
+        // Pre-calculate textual relevance scores once
+        HashMap<Integer, Double> relevanceScores = null;
+        if (textualThreshold > 0) {
+            if (numberOfClusters > 0) {
+                relevanceScores = invertedFile.calculateTextualRelevancyClusterEnhance(
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
+            } else {
+                relevanceScores = invertedFile.calculateTextualRelevancy(
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
+            }
+
+            if (relevanceScores == null || relevanceScores.isEmpty()) {
+                return;
+            }
+        }
+
+        for (int idX = 0; idX < nodeX.getChildrenCount(); idX++) {
+            int startY = isSelfJoin ? idX + 1 : 0; // Preserve self-join duplicate avoidance
+
+            for (int idY = startY; idY < nodeY.getChildrenCount(); idY++) {
+                // Early spatial pruning
+                double spatialDistance = nodeX.getDataMBR(idX).getMinimumDistance(nodeY.getDataMBR(idY));
+                if (spatialDistance > spatialThreshold) {
+                    continue;
+                }
+
+                // Get object identifiers
+                int objectIdX = nodeX.getChildIdentifier(idX);
+                int objectIdY = nodeY.getChildIdentifier(idY);
+
+                // Calculate textual similarity
+                double textualSimilarity = 1.0;
+                if (textualThreshold > 0) {
+                    textualSimilarity = Math.min(
+                            relevanceScores.getOrDefault(objectIdX, 0.0),
+                            relevanceScores.getOrDefault(objectIdY, 0.0));
+
+                    if (textualSimilarity < textualThreshold) {
+                        continue;
+                    }
+                }
+
+                results.add(new SKJoinQuery.Result(objectIdX, objectIdY, spatialDistance, textualSimilarity,
+                           combinedScore(spatialDistance, textualSimilarity)));
+            }
+        }
+    }
+
+    /**
+     * Processes pairs of internal nodes and accumulates results based on spatial and textual thresholds.
+     * This method handles the recursive traversal of internal nodes, applying the necessary filtering.
+     *
+     * @param nodeX The first internal node being processed
+     * @param nodeY The second internal node being processed
+     * @param invertedFile The inverted file index used for textual relevance calculation
+     * @param query The query object containing keywords and weights
+     * @param spatialThreshold Maximum spatial distance between pairs
+     * @param textualThreshold Minimum textual similarity between pairs
+     * @param results List to accumulate results
+     */
+    private void processInternalNodes(BaseNode nodeX, BaseNode nodeY,
+                                    IDocumentIndex invertedFile, SKJoinQuery query,
+                                    float spatialThreshold, float textualThreshold,
+                                    List<SKJoinQuery.Result> results) {
+
+        // Pre-calculate textual relevance scores once
+        HashMap<Integer, Double> relevanceScores = null;
+        if (textualThreshold > 0) {
+            if (numberOfClusters > 0) {
+                relevanceScores = invertedFile.calculateTextualRelevancyClusterEnhance(
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
+            } else {
+                relevanceScores = invertedFile.calculateTextualRelevancy(
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
+            }
+
+            if (relevanceScores == null || relevanceScores.isEmpty()) {
+                return;
+            }
+        }
+
+        for (int childIndexX = 0; childIndexX < nodeX.getChildrenCount(); childIndexX++) {
+            int childIdX = nodeX.getChildIdentifier(childIndexX);
+
+            for (int childIndexY = 0; childIndexY < nodeY.getChildrenCount(); childIndexY++) {
+                int childIdY = nodeY.getChildIdentifier(childIndexY);
+
+                // Early spatial pruning
+                double spatialDistance = nodeX.getChildMBR(childIndexX).getMinimumDistance(nodeY.getChildMBR(childIndexY));
+                if (spatialDistance > spatialThreshold) {
+                    continue;
+                }
+
+                // Calculate textual upper bound
+                double textualUpperBound = 1.0;
+                if (textualThreshold > 0) {
+                    textualUpperBound = Math.min(
+                            relevanceScores.getOrDefault(childIdX, 0.0),
+                            relevanceScores.getOrDefault(childIdY, 0.0));
+
+                    if (textualUpperBound < textualThreshold) {
+                        continue;
+                    }
+                }
+
+                // Recursive call - process ALL internal node pairs
+                boolean isLeafEntry = nodeX.getLevel() == 0;
+                selfJoinSKQueryRecursiveTraversal(
+                    new NNEntryPair(new RtreeEntry(childIdX, isLeafEntry),
+                                  new RtreeEntry(childIdY, isLeafEntry),
+                                  spatialDistance, textualUpperBound,
+                                  combinedScore(spatialDistance, textualUpperBound)),
+                    invertedFile, query, spatialThreshold, textualThreshold, results);
+            }
+        }
+    }
+
+
+    private void processInternalNodesWithPlainSweep(BaseNode nodeX, BaseNode nodeY,
                                       IDocumentIndex invertedFile, SKJoinQuery query,
                                       float spatialThreshold, float textualThreshold,
                                       List<SKJoinQuery.Result> results) {
 
-            // Pre-calculate textual relevance scores once
-            HashMap<Integer, Double> relevanceScores = null;
-            if (textualThreshold > 0) {
-                if (numberOfClusters > 0) {
-                    relevanceScores = invertedFile.calculateTextualRelevancyClusterEnhance(
-                            nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
-                } else {
-                    relevanceScores = invertedFile.calculateTextualRelevancy(
-                            nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
-                }
-
-                if (relevanceScores == null || relevanceScores.isEmpty()) {
-                    return;
-                }
+        // Pre-calculate textual relevance scores once
+        HashMap<Integer, Double> relevanceScores = null;
+        if (textualThreshold > 0) {
+            if (numberOfClusters > 0) {
+                relevanceScores = invertedFile.calculateTextualRelevancyClusterEnhance(
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
+            } else {
+                relevanceScores = invertedFile.calculateTextualRelevancy(
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
             }
 
-            for (int idX = 0; idX < nodeX.getChildrenCount(); idX++) {
-                int startY = isSelfJoin ? idX + 1 : 0; // Preserve self-join duplicate avoidance
-
-                for (int idY = startY; idY < nodeY.getChildrenCount(); idY++) {
-                    // Early spatial pruning
-                    double spatialDistance = nodeX.getDataMBR(idX).getMinimumDistance(nodeY.getDataMBR(idY));
-                    if (spatialDistance > spatialThreshold) {
-                        continue;
-                    }
-
-                    // Get object identifiers
-                    int objectIdX = nodeX.getChildIdentifier(idX);
-                    int objectIdY = nodeY.getChildIdentifier(idY);
-
-                    // Calculate textual similarity
-                    double textualSimilarity = 1.0;
-                    if (textualThreshold > 0) {
-                        textualSimilarity = Math.min(
-                                relevanceScores.getOrDefault(objectIdX, 0.0),
-                                relevanceScores.getOrDefault(objectIdY, 0.0));
-
-                        if (textualSimilarity < textualThreshold) {
-                            continue;
-                        }
-                    }
-
-                    results.add(new SKJoinQuery.Result(objectIdX, objectIdY, spatialDistance, textualSimilarity,
-                               combinedScore(spatialDistance, textualSimilarity)));
-                }
+            if (relevanceScores == null || relevanceScores.isEmpty()) {
+                return;
             }
         }
 
-        /**
-         * Processes pairs of internal nodes and accumulates results based on spatial and textual thresholds.
-         * This method handles the recursive traversal of internal nodes, applying the necessary filtering.
-         *
-         * @param nodeX The first internal node being processed
-         * @param nodeY The second internal node being processed
-         * @param invertedFile The inverted file index used for textual relevance calculation
-         * @param query The query object containing keywords and weights
-         * @param spatialThreshold Maximum spatial distance between pairs
-         * @param textualThreshold Minimum textual similarity between pairs
-         * @param results List to accumulate results
-         */
-        private void processInternalNodes(BaseNode nodeX, BaseNode nodeY,
-                                        IDocumentIndex invertedFile, SKJoinQuery query,
-                                        float spatialThreshold, float textualThreshold,
-                                        List<SKJoinQuery.Result> results) {
+        // Apply plane-sweep algorithm to find spatial candidates efficiently
+        List<CandidatePair> candidates = planeSweepForRecursive(nodeX, nodeY, spatialThreshold,
+                textualThreshold, relevanceScores);
 
-            // Pre-calculate textual relevance scores once
-            HashMap<Integer, Double> relevanceScores = null;
-            if (textualThreshold > 0) {
-                if (numberOfClusters > 0) {
-                    relevanceScores = invertedFile.calculateTextualRelevancyClusterEnhance(
-                            nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
-                } else {
-                    relevanceScores = invertedFile.calculateTextualRelevancy(
-                            nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
-                }
+        // Process each candidate pair recursively
+        for (CandidatePair candidate : candidates) {
+            boolean isLeafEntry = nodeX.getLevel() == 0;
 
-                if (relevanceScores == null || relevanceScores.isEmpty()) {
-                    return;
-                }
-            }
+            selfJoinSKQueryRecursiveTraversal(
+                    new NNEntryPair(new RtreeEntry(candidate.childIdX, isLeafEntry),
+                            new RtreeEntry(candidate.childIdY, isLeafEntry),
+                            candidate.spatialDistance, candidate.textualUpperBound,
+                            combinedScore(candidate.spatialDistance, candidate.textualUpperBound)),
+                    invertedFile, query, spatialThreshold, textualThreshold, results);
+        }
+    }
 
-            for (int childIndexX = 0; childIndexX < nodeX.getChildrenCount(); childIndexX++) {
-                int childIdX = nodeX.getChildIdentifier(childIndexX);
 
-                for (int childIndexY = 0; childIndexY < nodeY.getChildrenCount(); childIndexY++) {
-                    int childIdY = nodeY.getChildIdentifier(childIndexY);
+    /**
+     * Applies plane-sweep algorithm specifically for recursive traversal.
+     */
+    private List<CandidatePair> planeSweepForRecursive(BaseNode nodeX, BaseNode nodeY,
+                                                       float spatialThreshold, float textualThreshold,
+                                                       HashMap<Integer, Double> relevanceScores) {
+        List<CandidatePair> candidates = new ArrayList<>();
+        boolean isSelfJoin = (nodeX == nodeY);
 
-                    // Early spatial pruning
-                    double spatialDistance = nodeX.getChildMBR(childIndexX).getMinimumDistance(nodeY.getChildMBR(childIndexY));
-                    if (spatialDistance > spatialThreshold) {
-                        continue;
-                    }
+        // Create sweep events for both nodes
+        List<SweepEvent> events = new ArrayList<>();
 
-                    // Calculate textual upper bound
-                    double textualUpperBound = 1.0;
-                    if (textualThreshold > 0) {
-                        textualUpperBound = Math.min(
-                                relevanceScores.getOrDefault(childIdX, 0.0),
-                                relevanceScores.getOrDefault(childIdY, 0.0));
+        // Add events for nodeX children
+        for (int i = 0; i < nodeX.getChildrenCount(); i++) {
+            int childId = nodeX.getChildIdentifier(i);
+            IShape mbr = nodeX.getChildMBR(i);
+            events.add(new SweepEvent(childId, mbr, i, 1)); // source 1 = nodeX
+        }
 
-                        if (textualUpperBound < textualThreshold) {
-                            continue;
-                        }
-                    }
-
-                    // Recursive call - process ALL internal node pairs
-                    boolean isLeafEntry = nodeX.getLevel() == 0;
-                    selfJoinSKQueryRecursiveTraversal(
-                        new NNEntryPair(new RtreeEntry(childIdX, isLeafEntry),
-                                      new RtreeEntry(childIdY, isLeafEntry),
-                                      spatialDistance, textualUpperBound,
-                                      combinedScore(spatialDistance, textualUpperBound)),
-                        invertedFile, query, spatialThreshold, textualThreshold, results);
-                }
+        // Add events for nodeY children (skip if self-join to avoid duplication)
+        if (!isSelfJoin) {
+            for (int j = 0; j < nodeY.getChildrenCount(); j++) {
+                int childId = nodeY.getChildIdentifier(j);
+                IShape mbr = nodeY.getChildMBR(j);
+                events.add(new SweepEvent(childId, mbr, j, 2)); // source 2 = nodeY
             }
         }
 
+        // Sort events by x-coordinate (left edge of MBR)
+        events.sort(Comparator.comparingDouble(e -> e.mbr.getMBR().getMinX()));
 
+        // Active sets for tracking currently active MBRs
+        List<SweepEvent> activeNodeX = new ArrayList<>();
+        List<SweepEvent> activeNodeY = new ArrayList<>();
+
+        // Process events in sweep order
+        for (SweepEvent event : events) {
+            double currentX = event.mbr.getMBR().getMinX();
+
+            if (event.source == 1) { // Event from nodeX
+                // Test against all active events from nodeY
+                for (SweepEvent activeEvent : activeNodeY) {
+                    CandidatePair candidate = createCandidateIfValid(event, activeEvent, nodeX, nodeY,
+                            spatialThreshold, textualThreshold, relevanceScores);
+                    if (candidate != null) {
+                        candidates.add(candidate);
+                    }
+                }
+
+                // For self-join, also test against active events from nodeX
+                if (isSelfJoin) {
+                    for (SweepEvent activeEvent : activeNodeX) {
+                        // Avoid duplicate pairs by ensuring consistent ordering
+                        if (event.index > activeEvent.index) {
+                            CandidatePair candidate = createCandidateIfValid(activeEvent, event, nodeX, nodeY,
+                                    spatialThreshold, textualThreshold, relevanceScores);
+                            if (candidate != null) {
+                                candidates.add(candidate);
+                            }
+                        }
+                    }
+                }
+
+                activeNodeX.add(event);
+            } else { // Event from nodeY
+                // Test against all active events from nodeX
+                for (SweepEvent activeEvent : activeNodeX) {
+                    CandidatePair candidate = createCandidateIfValid(activeEvent, event, nodeX, nodeY,
+                            spatialThreshold, textualThreshold, relevanceScores);
+                    if (candidate != null) {
+                        candidates.add(candidate);
+                    }
+                }
+                activeNodeY.add(event);
+            }
+
+            // Prune events that are too far behind the sweep line
+            double pruneThreshold = currentX - spatialThreshold;
+            activeNodeX.removeIf(e -> e.mbr.getMBR().getMaxX() < pruneThreshold);
+            activeNodeY.removeIf(e -> e.mbr.getMBR().getMaxX() < pruneThreshold);
+        }
+
+        return candidates;
+    }
+
+
+    /**
+     * Creates a candidate pair if it satisfies spatial and textual constraints.
+     */
+    private CandidatePair createCandidateIfValid(SweepEvent eventX, SweepEvent eventY,
+                                                 BaseNode nodeX, BaseNode nodeY,
+                                                 float spatialThreshold, float textualThreshold,
+                                                 HashMap<Integer, Double> relevanceScores) {
+
+        // Quick spatial pre-filter using bounding box overlap
+        if (!spatiallyViable(eventX.mbr, eventY.mbr, spatialThreshold)) {
+            return null;
+        }
+
+        // Calculate exact spatial distance
+        double spatialDistance = eventX.mbr.getMinimumDistance(eventY.mbr);
+        if (spatialDistance > spatialThreshold) {
+            return null;
+        }
+
+        // Calculate textual upper bound
+        double textualUpperBound = 1.0;
+        if (textualThreshold > 0 && relevanceScores != null) {
+            textualUpperBound = Math.min(
+                    relevanceScores.getOrDefault(eventX.childId, 0.0),
+                    relevanceScores.getOrDefault(eventY.childId, 0.0));
+
+            if (textualUpperBound < textualThreshold) {
+                return null;
+            }
+        }
+
+        return new CandidatePair(eventX.childId, eventY.childId, spatialDistance, textualUpperBound);
+    }
+
+    /**
+     * Quick spatial viability check using bounding box expansion.
+     */
+    private boolean spatiallyViable(IShape mbr1, IShape mbr2, float threshold) {
+        Region r1 = mbr1.getMBR();
+        Region r2 = mbr2.getMBR();
+
+        // Check if expanded bounding boxes overlap
+        return !(r1.getMinX() - threshold > r2.getMaxX() ||
+                r2.getMinX() - threshold > r1.getMaxX() ||
+                r1.getMinY() - threshold > r2.getMaxY() ||
+                r2.getMinY() - threshold > r1.getMaxY());
+    }
+
+    /**
+     * Helper class for candidate pairs from plane-sweep.
+     */
+    private static class CandidatePair {
+        final int childIdX;
+        final int childIdY;
+        final double spatialDistance;
+        final double textualUpperBound;
+
+        CandidatePair(int childIdX, int childIdY, double spatialDistance, double textualUpperBound) {
+            this.childIdX = childIdX;
+            this.childIdY = childIdY;
+            this.spatialDistance = spatialDistance;
+            this.textualUpperBound = textualUpperBound;
+        }
+    }
+
+    /**
+     * Updated SweepEvent class for recursive approach.
+     */
+    private static class SweepEvent {
+        final int childId;
+        final IShape mbr;
+        final int index;    // Original index in the node
+        final int source;   // 1 for nodeX, 2 for nodeY
+
+        SweepEvent(int childId, IShape mbr, int index, int source) {
+            this.childId = childId;
+            this.mbr = mbr;
+            this.index = index;
+            this.source = source;
+        }
+    }
 
 
     //==========================================================================================
