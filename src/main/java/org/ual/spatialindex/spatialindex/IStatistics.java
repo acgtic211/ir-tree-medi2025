@@ -20,4 +20,6 @@ public interface IStatistics {
     void addNodeInLevel(int i);
 
     void setTreeHeight(int level);
+
+    int getNumberOfNodesInLevel(int level);
 }

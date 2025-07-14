@@ -1,6 +1,7 @@
 package org.ual.spatialindex.spatialindex;
 
 import java.util.Arrays;
+import java.util.Collection;
 
 public class Region implements IShape
 {
@@ -67,6 +68,35 @@ public class Region implements IShape
 
         return new Region(low, high);
     }
+
+    public static Region recalculateMBR(Collection<Region> nodeEntriesMBRs) {
+        if (nodeEntriesMBRs == null || nodeEntriesMBRs.isEmpty()) {
+            throw new IllegalArgumentException("Invalid input: mbr collection is empty or null.");
+        }
+
+        Region firstRegion = nodeEntriesMBRs.iterator().next();
+        int dimensions = firstRegion.low.length;
+        double[] low = new double[dimensions];
+        double[] high = new double[dimensions];
+
+        // Initialize low and high arrays
+        Arrays.fill(low, Double.POSITIVE_INFINITY);
+        Arrays.fill(high, Double.NEGATIVE_INFINITY);
+
+        // Calculate the MBR
+        for (Region region : nodeEntriesMBRs) {
+            double[] currentLow = region.low;
+            double[] currentHigh = region.high;
+
+            for (int dim = 0; dim < dimensions; dim++) {
+                low[dim] = Math.min(low[dim], currentLow[dim]);
+                high[dim] = Math.max(high[dim], currentHigh[dim]);
+            }
+        }
+
+        return new Region(low, high);
+    }
+
 
     /**
      * Expands the MBR by a given epsilon value in all dimensions.
@@ -224,6 +254,16 @@ public class Region implements IShape
         }
         return false;
     }
+
+//    public boolean isBoundry(final Region r) {
+//        for (int dim = 0; dim < r.getDimension(); dim++) {
+//            if (r.low[dim] == low[dim] ||
+//                    r.high[dim] == high[dim]) {
+//                return true;
+//            }
+//        }
+//        return false;
+//    }
 
     public double getMinimumDistance(final Region r)
     {

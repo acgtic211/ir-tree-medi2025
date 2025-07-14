@@ -22,9 +22,9 @@ public interface ISpatioTextualIndex {
     int getVisitedNodes();
 
 
-    List<SKJoinQuery.Result> selfJoinSKQueryBestFirst(IDocumentIndex textualIndex, SKJoinQuery q, float spatialDistance, float textualSimilarity);
-    List<SKJoinQuery.Result> selfJoinSKQueryTestWithPlainSweep(IDocumentIndex textualIndex, SKJoinQuery q, float spatialDistance, float textualSimilarity);
-    List<SKJoinQuery.Result> selfJoinSKQueryRecursive(IDocumentIndex textualIndex, SKJoinQuery q, float spatialDistance, float textualSimilarity);
+    List<SKJoinQuery.Result> selfJoinSKQueryBestFirst(IDocumentIndex textualIndex, SKJoinQuery q, float spatialDistance, float textualSimilarity, boolean adjustTextualThreshold);
+    List<SKJoinQuery.Result> selfJoinSKQueryTestWithPlainSweep(IDocumentIndex textualIndex, SKJoinQuery q, float spatialDistance, float textualSimilarity, boolean adjustTextualThreshold);
+    List<SKJoinQuery.Result> selfJoinSKQueryRecursive(IDocumentIndex textualIndex, SKJoinQuery q, float spatialDistance, float textualSimilarity, boolean adjustTextualThreshold, boolean usePlainSweep);
     void setAlphaDistribution(float alphaDistribution);
 
 
