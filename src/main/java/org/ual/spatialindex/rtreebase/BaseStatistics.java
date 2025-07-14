@@ -158,6 +158,7 @@ public abstract class BaseStatistics implements IStatistics, Cloneable {
         return nodesInLevel.get(treeHeight - 1);
     }
 
+    @Override
     public int getNumberOfNodesInLevel(int level) throws IndexOutOfBoundsException {
         return nodesInLevel.get(level);
     }

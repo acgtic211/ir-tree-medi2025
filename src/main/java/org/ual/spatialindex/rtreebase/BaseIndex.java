@@ -376,8 +376,7 @@ public class BaseIndex extends BaseNode {
                           (1 - rTree.getBetaArea()) * docSimilarity;
 
             // Select entry with best score, using enlargement and area as tie-breakers
-            if (score < minScore ||
-                (score == minScore && enlargement < minEnlargement) ||
+            if (score < minScore || (score == minScore && enlargement < minEnlargement) ||
                 (score == minScore && enlargement == minEnlargement && currentArea < minArea)) {
                 minScore = score;
                 minEnlargement = enlargement;

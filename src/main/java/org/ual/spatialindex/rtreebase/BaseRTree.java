@@ -1383,7 +1383,7 @@ public abstract class BaseRTree implements ISpatialIndex {
             return new Region(shape);
         }
 
-        @Override
+        //@Override
         public NodeData getData() {
             return data;
         }

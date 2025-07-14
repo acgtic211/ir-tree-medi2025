@@ -190,7 +190,7 @@ public abstract class BaseNode implements INode {
       * @return An IShape representing the MBR of the child node at the specified index
       * @throws IndexOutOfBoundsException if the index is negative or exceeds the number of children
       */
-    @Override
+    //@Override
     public IShape getChildShape(int index) {
         if (index < 0 || index >= children) {
             throw new IndexOutOfBoundsException(String.valueOf(index));
@@ -249,7 +249,7 @@ public abstract class BaseNode implements INode {
     //=============================== Children Management ======================================
     //==========================================================================================
 
-    @Override
+    //@Override
     public int getChildrenCount() {
         return children;
     }
@@ -271,7 +271,7 @@ public abstract class BaseNode implements INode {
      * @return The identifier of the child node at the specified index
      * @throws IndexOutOfBoundsException if the index is negative or exceeds the number of children
      */
-    @Override
+    //@Override
     public int getChildIdentifier(int index) {
         if (index < 0 || index >= children) {
             throw new IndexOutOfBoundsException(String.valueOf(index));
@@ -416,32 +416,32 @@ public abstract class BaseNode implements INode {
 
 
     /**
-        * Inserts an entry into the node with its associated document list.
-        * This method is specifically used for document-based R-trees (like DIRTree and CDIRTree)
-        * where each spatial entry is associated with a set of document identifiers.
-        *
-        * The method:
-        * <ol>
-        *   <li>Verifies that the node has capacity for the new entry</li>
-        *   <li>Stores the entry's data, MBR, and identifier</li>
-        *   <li>Updates document sets for document-aware R-tree variants</li>
-        *   <li>Maintains the node's document hierarchy</li>
-        * </ol>
-        *
-        * @param entryData The payload data to be stored with this entry. Should be null for index nodes
-        *                  and contain actual data for leaf nodes.
-        * @param mbr       The Minimum Bounding Rectangle (MBR) that encloses the entry's geometry.
-        *                  Must not be null and must have dimensions matching the tree's dimension.
-        * @param id        The unique identifier for this entry. Must be non-negative.
-        *                  For leaf nodes: represents the data entry ID.
-        *                  For index nodes: represents the child node ID.
-        * @param document  The set of document identifiers associated with this entry.
-        *                  For leaf nodes: represents documents containing this entry.
-        *                  For index nodes: represents the union of all documents in the subtree.
-        * @throws IllegalStateException if the node has reached its capacity (children >= capacity)
-        * @throws NullPointerException if mbr is null
-        * @throws IllegalArgumentException if id is negative
-        */
+      * Inserts an entry into the node with its associated document list.
+      * This method is specifically used for document-based R-trees (like DIRTree and CDIRTree)
+      * where each spatial entry is associated with a set of document identifiers.
+      *
+      * The method:
+      * <ol>
+      *   <li>Verifies that the node has capacity for the new entry</li>
+      *   <li>Stores the entry's data, MBR, and identifier</li>
+      *   <li>Updates document sets for document-aware R-tree variants</li>
+      *   <li>Maintains the node's document hierarchy</li>
+      * </ol>
+      *
+      * @param entryData The payload data to be stored with this entry. Should be null for index nodes
+      *                  and contain actual data for leaf nodes.
+      * @param mbr       The Minimum Bounding Rectangle (MBR) that encloses the entry's geometry.
+      *                  Must not be null and must have dimensions matching the tree's dimension.
+      * @param id        The unique identifier for this entry. Must be non-negative.
+      *                  For leaf nodes: represents the data entry ID.
+      *                  For index nodes: represents the child node ID.
+      * @param document  The set of document identifiers associated with this entry.
+      *                  For leaf nodes: represents documents containing this entry.
+      *                  For index nodes: represents the union of all documents in the subtree.
+      * @throws IllegalStateException if the node has reached its capacity (children >= capacity)
+      * @throws NullPointerException if mbr is null
+      * @throws IllegalArgumentException if id is negative
+      */
     protected void insertEntry(NodeData entryData, Region mbr, int id, HashSet<Integer> document) {
         if (children >= capacity) {
             throw new IllegalStateException("children >= capacity");
