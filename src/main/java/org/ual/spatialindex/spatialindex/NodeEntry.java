@@ -4,9 +4,10 @@ import java.util.Comparator;
 import java.util.HashSet;
 
 /**
- * NodeEntry is a simple class to hold the identifier and MBR of a node entry.
- * It is used for testing purposes to track entries in the node.
- */
+  * NodeEntry represents a node in a spatial index structure, containing an identifier and a minimum bounding rectangle (MBR).
+  * It is used to store spatial data in hierarchical index structures like R-trees.
+  * For document-aware R-trees, it can also hold document identifiers associated with this spatial entry.
+  */
 public class NodeEntry implements Comparable<NodeEntry> {
     int identifier;
     Region mbr;
@@ -75,50 +76,25 @@ public class NodeEntry implements Comparable<NodeEntry> {
      * Comparator for NodeEntry objects that can be used for alternative sorting strategies.
      * Provides flexibility for different ordering requirements beyond the natural ordering.
      */
-//    public static class NodeEntryComparator implements Comparator<NodeEntry> {
-//        @Override
-//        public int compare(NodeEntry e1, NodeEntry e2) {
-//            if (e1 == null && e2 == null) return 0;
-//            if (e1 == null) return -1;
-//            if (e2 == null) return 1;
-//
-//            // Compare by identifier first
-//            int result = Integer.compare(e1.identifier, e2.identifier);
-//            if (result != 0) return result;
-//
-//            // Then by MBR area
-//            if (e1.mbr != null && e2.mbr != null) {
-//                return Double.compare(e1.mbr.getArea(), e2.mbr.getArea());
-//            }
-//
-//            return 0;
-//        }
-//    }
+    public static class NodeEntryComparatorMinX implements Comparator<NodeEntry> {
+        @Override
+        public int compare(NodeEntry e1, NodeEntry e2) {
+            if (e1 == null && e2 == null) return 0;
+            if (e1 == null) return -1;
+            if (e2 == null) return 1;
 
-//    public static class NodeEntryComparator implements Comparator<NodeEntry> {
-//        private final Point referencePoint;
-//
-//        public NodeEntryComparator(Point referencePoint) {
-//            this.referencePoint = referencePoint;
-//        }
-//
-//        @Override
-//        public int compare(NodeEntry e1, NodeEntry e2) {
-//            if (e1 == null && e2 == null) return 0;
-//            if (e1 == null) return -1;
-//            if (e2 == null) return 1;
-//
-//            // Compare by minimum distance to reference point first
-//            if (e1.mbr != null && e2.mbr != null && referencePoint != null) {
-//                double dist1 = e1.mbr.getMinimumDistance(referencePoint);
-//                double dist2 = e2.mbr.getMinimumDistance(referencePoint);
-//                int result = Double.compare(dist1, dist2);
-//                if (result != 0) return result;
-//            }
-//
-//            // Then by identifier as tie-breaker
-//            return Integer.compare(e1.identifier, e2.identifier);
-//        }
-//    }
+            // Compare by MBR minx first
+            if (e1.mbr != null && e2.mbr != null) {
+                int result = Double.compare(e1.mbr.getLow(0), e2.mbr.getLow(0));
+                if (result != 0) return result;
+            } else if (e1.mbr != null) {
+                return 1;
+            } else if (e2.mbr != null) {
+                return -1;
+            }
 
+            // Then by identifier as tie-breaker
+            return Integer.compare(e1.identifier, e2.identifier);
+        }
+    }
 }
