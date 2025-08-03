@@ -15,6 +15,7 @@ import org.ual.spatialindex.spatialindex.*;
 import org.ual.spatialindex.spatialindex.Cost;
 import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
+import sun.reflect.generics.reflectiveObjects.NotImplementedException;
 
 import java.util.*;
 
@@ -860,6 +861,14 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
         return originalThreshold * adjustmentFactor;
     }
 
+    public List<SKJoinQuery.Result> selfJoinSKQueryBestFirst(IDocumentIndex textualIndex, SKJoinQuery q,
+                                                      float spatialDistance, float textualSimilarity,
+                                                      AbstractIRTree.ThresholdAdjustment thresholdAdjustment,
+                                                             AbstractIRTree.JoinStrategy joinStrategy) {
+        throw new NotImplementedException();
+    }
+
+
     // TODO: IMPORTANT: Change method call in QueryLogic, line 599, to swap methods
 
     /**
@@ -879,7 +888,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
      * @param textualThreshold Textual relevance threshold
      * @return List of results containing pairs of object IDs and their costs
      */
-    @Override
+
     public List<SKJoinQuery.Result> selfJoinSKQueryBestFirst(IDocumentIndex invertedFile, SKJoinQuery query,
                                                              float spatialThreshold, float textualThreshold,
                                                              boolean adjustTextualThreshold) {
@@ -1306,6 +1315,13 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
 
     boolean usePlaneSweep = false;
 
+
+    public List<SKJoinQuery.Result> selfJoinSKQueryRecursive(IDocumentIndex invertedFile, SKJoinQuery query,
+                                                             float spatialThreshold, float textualThreshold,
+                                                             AbstractIRTree.ThresholdAdjustment thresholdAdjustment, AbstractIRTree.JoinStrategy joinStrategy) {
+        throw new NotImplementedException();
+    }
+
     /**
       * Performs a recursive self-join SK query using a depth-first traversal strategy.
       * This method explores the IR-tree recursively, processing pairs of nodes and applying
@@ -1325,7 +1341,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
       * @param textualThreshold Minimum textual similarity between pairs
       * @return List of results containing pairs of object IDs and their combined similarity score
       */
-    @Override
+
     public List<SKJoinQuery.Result> selfJoinSKQueryRecursive(IDocumentIndex invertedFile, SKJoinQuery query,
                                                              float spatialThreshold, float textualThreshold,
                                                              boolean adjustTextualThreshold, boolean usePlaneSweep) {
@@ -1896,7 +1912,7 @@ public abstract class IRTreeBase extends RTree implements ISpatioTextualIndex {
      */
     public double combinedScore(double spatial, double ir) {
         // Normalize spatial cost using maximum dataset distance (clamped to [0,1])
-        double spatialCost = Math.min(1.0, Math.max(0.0, spatial / datasetParameters.maxD));
+        double spatialCost = Math.min(1.0, Math.max(0.0, spatial / datasetParameters.maxEuclideanDistance));
 
         // Convert IR score to a cost (1 - relevance), ensuring it's in [0,1] range
         double keywordMismatchCost = Math.min(1.0, Math.max(0.0, 1.0 - ir));
