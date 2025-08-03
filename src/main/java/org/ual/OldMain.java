@@ -8,6 +8,7 @@ import org.ual.spatialindex.parameters.Dataset;
 import org.ual.spatialindex.parameters.ParametersFactory;
 import org.ual.spatialindex.parameters.DatasetParameters;
 import org.ual.spatialindex.rtree.RTree;
+import org.ual.spatialindex.rtree.RefactoredRTree;
 import org.ual.spatialindex.spatialindex.SpatialIndex;
 import org.ual.utils.ResultQueryTotal;
 import org.ual.utils.main.IndexLogic;
@@ -31,7 +32,7 @@ public class OldMain {
     static int numMoves = 300; // KMean numMoves 4
     static int rTreeVariant = SpatialIndex.RtreeVariantRstar;
     static int nearMinimumOverlapFactor = (int)(fanout * 0.35f);
-    static float smoothingFactor = 0.5f; // Smoothing factor for term weights
+    static float smoothingFactor = 0.2f; // Smoothing factor for term weights
 
 //    static String keywordsFilePath = "src/main/resources/data/postal_doc.txt";
 //    static String locationsFilePath = "src/main/resources/data/postal_loc.txt";
@@ -131,7 +132,7 @@ public class OldMain {
     static int[] mPercentages = {40, 50, 60, 70, 80};
     static int mPercentageDefault = 60;
     static int[] numberOfKeywords = {1, 2, 4, 8, 10};
-    static int numberOfKeywordsDefault = 4;
+    static int numberOfKeywordsDefault = 2;// 4
     static double[] querySpaceAreaPercentages = {.001, .01, .02, .03, .04, .05};
     static double querySpaceAreaPercentageDefault = 0.01;
     static int[] keywordSpaceSizePercentages = {1, 2, 3, 4, 5};
@@ -150,10 +151,10 @@ public class OldMain {
     // TODO JOIN variables
     //static float[] spatialDistance = {1f, 2f, 5f, 10f, 20f};
     static float[] spatialDistance = {0.001f, 0.005f, 0.01f, 0.05f, 0.1f};
-    //static float spatialDistanceDefault = 10f;
     static float spatialDistanceDefault = 0.01f;
-    static float[] textualSimilarity = {0.1f, 0.3f, 0.5f, 0.7f, 0.9f};
-    static float textualSimilarityDefault = 0.5f;
+    //static float spatialDistanceDefault = 0.01f;
+    static float[] textualSimilarity = {0.3f, 0.5f, 0.7f, 0.9f};//{0.1f, 0.3f, 0.5f, 0.7f, 0.9f};
+    static float textualSimilarityDefault = 0.1f; //0.5f
 
     static ResultQueryTotal globalQueryResults;
 
@@ -218,7 +219,7 @@ public class OldMain {
             indexLogic.createIRtreeNEW(fanout, fillFactor, dimension, rTreeVariant, nearMinimumOverlapFactor);
         } else if(selectedSpatialIndex == SpatialIndexType.IR_Bulk) {
             //indexLogic.createIRtreeWithBulkLoading(fanout, fillFactor, dimension, bulkLoadMethod);//fanout, fanout);//, 10000, 100);// TODO expose more parameters
-            indexLogic.createIRtreeWithBulkLoadingNEW(fanout, fillFactor, dimension, rTreeVariant, nearMinimumOverlapFactor, RTree.BulkLoadMethod.BLM_STR);
+            indexLogic.createIRtreeWithBulkLoadingNEW(fanout, fillFactor, dimension, rTreeVariant, nearMinimumOverlapFactor, RefactoredRTree.BulkLoadMethod.BLM_STR);
         } else if(selectedSpatialIndex == SpatialIndexType.DIR) {
             //indexLogic.createDIRtree(fanout, fillFactor, dimension, maxWord, betaArea);
             indexLogic.createDIRtreeNEW(fanout, fillFactor, dimension, rTreeVariant, nearMinimumOverlapFactor, maxWord, betaArea);

@@ -10,6 +10,7 @@ import org.ual.documentindex.IDocumentIndex;
 import org.ual.documentindex.HashMapInvertedFileIndex;
 import org.ual.spatialindex.parameters.DatasetParameters;
 import org.ual.spatialindex.rtree.RTree;
+import org.ual.spatialindex.rtree.RefactoredRTree;
 import org.ual.spatialindex.spatialindex.ISpatialIndex;
 import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.spatialindex.storage.HashMapDocumentStore;
@@ -40,7 +41,8 @@ public class IndexLogic {
     public void createHashMapDS(float smoothingFactor) {
         keywordsWeightStorage = new HashMapDocumentStore();
         logger.info("Computing Term Weights in Memory using HashMap");
-        WeightCompute.ComputeTermWeights(datasetParameters.keywordFile, keywordsWeightStorage, smoothingFactor);
+        //WeightCompute.ComputeTermWeights(datasetParameters.keywordFile, keywordsWeightStorage, smoothingFactor);
+        WeightCompute.ComputeTF_IDFWeights(datasetParameters.keywordFile, keywordsWeightStorage, 0.0);
         logger.info("{} Keywords computed.", keywordsWeightStorage.getSize());
     }
 
@@ -96,21 +98,24 @@ public class IndexLogic {
 
     public void createIRtreeNEW(int fanout, float fillFactor, int dimension, int rtreeVariant, int nearMinimumOverlapFactor) {
         logger.info("Creating IR-Tree");
-        spatialIndex = BuildSpatialIndices.buildIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, keywordsWeightStorage, textualIndex);
+        //spatialIndex = BuildSpatialIndices.buildIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, keywordsWeightStorage, textualIndex);
+        spatialIndex = BuildSpatialIndices.buildRefactorIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, keywordsWeightStorage, textualIndex);
         logger.info("Done");
     }
 
 
-    public void createIRtreeWithBulkLoadingNEW(int fanout, float fillFactor, int dimension, int rtreeVariant, int nearMinimumOverlapFactor, RTree.BulkLoadMethod bulkLoadMethod) {
+    public void createIRtreeWithBulkLoadingNEW(int fanout, float fillFactor, int dimension, int rtreeVariant, int nearMinimumOverlapFactor, RefactoredRTree.BulkLoadMethod bulkLoadMethod) {
         logger.info("BulkLoad IR-Tree");
-        spatialIndex = BuildSpatialIndices.bulkloadIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, bulkLoadMethod, keywordsWeightStorage, textualIndex);   // TODO REMOVE TREE VARIANT
+        //spatialIndex = BuildSpatialIndices.bulkloadIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, bulkLoadMethod, keywordsWeightStorage, textualIndex);   // TODO REMOVE TREE VARIANT
+        spatialIndex = BuildSpatialIndices.bulkloadRefactorIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, bulkLoadMethod, keywordsWeightStorage, textualIndex);   // TODO REMOVE TREE VARIANT
         logger.info("Done");
     }
 
     public void createDIRtreeNEW(int fanout, float fillFactor, int dimension, int rtreeVariant, int nearMinimumOverlapFactor, int maxWord, double betaArea) {
         logger.info("Creating DIR-Tree");
 
-        spatialIndex = BuildSpatialIndices.buildDIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, maxWord, betaArea, keywordsWeightStorage, textualIndex);
+        //spatialIndex = BuildSpatialIndices.buildDIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, maxWord, betaArea, keywordsWeightStorage, textualIndex);
+        spatialIndex = BuildSpatialIndices.buildRefactorDIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, maxWord, betaArea, keywordsWeightStorage, textualIndex);
         logger.info("Done");
     }
 
@@ -120,7 +125,8 @@ public class IndexLogic {
         createClusterTree(numClusters, numMoves);
 
         // Build RTree index with location data
-        spatialIndex = BuildSpatialIndices.buildCIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, numClusters, clusterTree, keywordsWeightStorage, textualIndex);
+        //spatialIndex = BuildSpatialIndices.buildCIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, numClusters, clusterTree, keywordsWeightStorage, textualIndex);
+        spatialIndex = BuildSpatialIndices.buildRefactorCIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, numClusters, clusterTree, keywordsWeightStorage, textualIndex);
         logger.info("Done");
     }
 
@@ -129,7 +135,8 @@ public class IndexLogic {
         // Calculate cluster file with Kmean
         createClusterTree(numClusters, numMoves);
 
-        spatialIndex = BuildSpatialIndices.buildCDIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, maxWord, betaArea, numClusters, clusterTree, keywordsWeightStorage, textualIndex);
+        spatialIndex = BuildSpatialIndices.buildRefactorCDIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, maxWord, betaArea, numClusters, clusterTree, keywordsWeightStorage, textualIndex);
+        //spatialIndex = BuildSpatialIndices.buildCDIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, maxWord, betaArea, numClusters, clusterTree, keywordsWeightStorage, textualIndex);
         logger.info("Done");
     }
 }

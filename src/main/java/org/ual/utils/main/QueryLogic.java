@@ -12,6 +12,7 @@ import org.ual.querytype.SKNNQuery;
 import org.ual.spatialindex.parameters.DatasetParameters;
 import org.ual.spatialindex.spatialindex.Cost;
 import org.ual.spatialindex.spatialindex.ISpatioTextualIndex;
+import org.ual.spatiotextualindex.irtreebase.AbstractIRTree;
 import org.ual.utils.ResultQueryTotal;
 import org.ual.utils.io.QueryResultWriter;
 import org.ual.utils.stats.QueryStats;
@@ -602,14 +603,58 @@ public class QueryLogic {
         tree.setAlphaDistribution((float) alphaDistribution);
         SKNNQueryGenerator queryGenerator = new SKNNQueryGenerator(ramdomSeed, parameters);
 
+        logger.info("Evaluating join query: {} with {} keywords, query space area: {}, keyword space size: {}, textual similarity: {}, spatial distance: {}, alpha: {}",
+                joinQueryType, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage, textualSimilarity, spatialDistance, alphaDistribution);
+
         long startTime = System.nanoTime();
 
         if (joinQueryType == JoinQueryType.STSJ) {
-            List<SKJoinQuery> queries = queryGenerator.generateJoinSKQueries(numberOfQueries, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);
+            //List<SKJoinQuery> queries = queryGenerator.generateJoinSKQueries(numberOfQueries, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);
+            List<SKJoinQuery> queries = queryGenerator.generateJoinSKQueries(1, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);
             for (SKJoinQuery q : queries) {
-                List<SKJoinQuery.Result> results = tree.selfJoinSKQueryTestWithPlainSweep(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity);
+                // TODO TEMP FIX
+                // Best first and no threshold adjustment
+                //List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryBestFirst(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, AbstractIRTree.ThresholdAdjustment.STRICT);
+
+                // Best first with plain sweep and no threshold adjustment
+                List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryBestFirst(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, AbstractIRTree.ThresholdAdjustment.STRICT, AbstractIRTree.JoinStrategy.PLANE_SWEEP);
+
+                // Recursive with no threshold adjustment
+                //List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryRecursive(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, AbstractIRTree.ThresholdAdjustment.STRICT, AbstractIRTree.JoinStrategy.NONE);
+
+                // Recursive with plain sweep and no threshold adjustment
+                //List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryRecursive(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, AbstractIRTree.ThresholdAdjustment.STRICT, AbstractIRTree.JoinStrategy.PLANE_SWEEP);
+                logger.info("Join query: {} with {} results (RPS)", q, resultsRPS.size());
+
+
+
+
+                //logger.warn("Results size mismatch: BF={}, R={}", resultsBF.size(), resultsR.size());
+//                if (resultsR.size() != resultsRPS.size()) {
+//                    logger.warn("Results size mismatch: BF={}, R={}", resultsR.size(), resultsRPS.size());
+//                } else {
+//                    logger.info("Results size match: R={}", resultsR.size());
+//                }
+                // Compare results
+//                if (resultsBF.size() != resultsR.size()) {
+//                    logger.warn("Results size mismatch: BF={}, R={}", resultsBF.size(), resultsR.size());
+//                } else {
+//                    int mismatchCount = 0;
+//                    for (int i = 0; i < resultsBF.size(); i++) {
+//                        if (resultsBF.get(i).compareTo(resultsR.get(i)) != 0) {
+//                            logger.debug("Results mismatch at index {}: BF={}, R={}", i, resultsBF.get(i), resultsR.get(i));
+//                            mismatchCount++;
+//                        }
+//                    }
+//                    if (mismatchCount > 0) {
+//                        logger.warn("Total mismatches found: {}", mismatchCount);
+//                    } else {
+//                        logger.info("All results match for query: {}", q);
+//                    }
+//                }
+
                 if (writeQueriesToDisk) {
-                    resultWriter.writeSKJOINResult(results);
+                    resultWriter.writeSKJOINResult(resultsRPS);
                 }
             }
         }
