@@ -79,7 +79,7 @@ public abstract class AbstractRTree implements ISpatialIndex {
 
     protected int dimension;
     protected Region infiniteRegion;
-    protected BaseStatistics stats;
+    protected AbstractStatistics stats;
 
     /**
      * Indicates whether document-aware features are enabled for this R-Tree.
@@ -849,8 +849,8 @@ public abstract class AbstractRTree implements ISpatialIndex {
      * @throws IllegalStateException if the storage manager fails to delete the node
      *         due to an {@link InvalidPageException}
      * @see IStorageManager#deleteNode(int)
-     * @see BaseStatistics#nodes
-     * @see BaseStatistics#nodesInLevel
+     * @see AbstractStatistics#nodes
+     * @see AbstractStatistics#nodesInLevel
      */
     public void deleteNode(Node node) {
         try {

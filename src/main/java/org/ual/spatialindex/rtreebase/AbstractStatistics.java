@@ -5,11 +5,11 @@ import org.ual.spatialindex.spatialindex.IStatistics;
 import java.util.ArrayList;
 
 /**
- * BaseStatistics is an abstract class that implements the IStatistics interface.
+ * AbstractStatistics is an abstract class that implements the IStatistics interface.
  * It provides a foundation for statistical tracking in R-Tree operations, including
  * reads, writes, splits, hits, misses, and tree structure information.
  */
-public abstract class BaseStatistics implements IStatistics, Cloneable {
+public abstract class AbstractStatistics implements IStatistics, Cloneable {
     // Statistical counters for tree operations
     protected long reads;
     protected long writes;
@@ -28,7 +28,7 @@ public abstract class BaseStatistics implements IStatistics, Cloneable {
     /**
      * Creates a new statistics object with all counters set to zero.
      */
-    public BaseStatistics() {
+    public AbstractStatistics() {
         reset();
     }
 
@@ -37,7 +37,7 @@ public abstract class BaseStatistics implements IStatistics, Cloneable {
      *
      * @param s The statistics object to copy from
      */
-    public BaseStatistics(BaseStatistics s) {
+    public AbstractStatistics(AbstractStatistics s) {
         this.reads = s.reads;
         this.writes = s.writes;
         this.splits = s.splits;
@@ -91,7 +91,7 @@ public abstract class BaseStatistics implements IStatistics, Cloneable {
     }
 
     @Override
-    public abstract BaseStatistics clone();
+    public abstract AbstractStatistics clone();
 
 
     //====================================================================================

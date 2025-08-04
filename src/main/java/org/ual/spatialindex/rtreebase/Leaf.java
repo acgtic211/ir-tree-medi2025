@@ -7,32 +7,39 @@ import org.ual.spatialindex.spatialindex.SpatialIndex;
 import java.util.*;
 
 /**
- * A leaf node in an R-Tree structure that stores actual data entries.
- * <p>
- * BaseLeaf provides leaf-specific implementations for R-Tree operations including:
- * <ul>
- *   <li>Choosing subtrees for insertion</li>
- *   <li>Finding leaf nodes containing specific entries</li>
- *   <li>Splitting nodes when they overflow</li>
- *   <li>Managing data entry deletions</li>
- * </ul>
- * <p>
- * Unlike internal nodes, leaf nodes store actual data entries rather than references
- * to child nodes. The node's capacity is determined by the R-Tree's configured leaf
- * capacity parameter.
- *
- * @see Node
- * @see AbstractRTree
- */
+  * A leaf node in an R-Tree structure that stores actual data entries.
+  * <p>
+  * Leaf nodes are the terminal nodes in the R-Tree hierarchy that contain the actual
+  * data entries (points, rectangles, or polygons). Each entry in a leaf node consists
+  * of a tuple (id, mbr) where id is a unique identifier and mbr is the minimum
+  * bounding region of the spatial object.
+  * <p>
+  * This class provides leaf-specific implementations for R-Tree operations including:
+  * <ul>
+  *   <li>Inserting new data entries at the leaf level</li>
+  *   <li>Finding and retrieving specific data entries</li>
+  *   <li>Splitting overflowed nodes using different algorithms (Linear, Quadratic, R*)</li>
+  *   <li>Handling deletions and subsequent tree reorganization</li>
+  *   <li>Managing document associations for entries (for text-indexed R-trees)</li>
+  * </ul>
+  * <p>
+  * The maximum number of entries a leaf can hold is determined by the R-Tree's
+  * configured leaf capacity parameter. When this capacity is exceeded, the node
+  * splits according to the tree's variant strategy.
+  *
+  * @see Node The base node class that this leaf extends
+  * @see AbstractRTree The main R-Tree implementation
+  */
 public class Leaf extends Node {
+
     /**
-     * Constructs a new BaseLeaf node with the specified R-Tree and identifier.
-     * The node is initialized with a level of 0 (indicating it is a leaf) and
-     * the leaf capacity defined in the R-Tree configuration.
-     *
-     * @param rTree The R-Tree this leaf belongs to.
-     * @param identifier The unique identifier for this leaf node.
-     */
+      * Constructs a new Leaf node with the specified R-Tree and identifier.
+      * The node is initialized with a level of 0 (indicating it is a leaf) and
+      * the leaf capacity defined in the R-Tree configuration.
+      *
+      * @param rTree The R-Tree this leaf belongs to.
+      * @param identifier The unique identifier for this leaf node.
+      */
     public Leaf(AbstractRTree rTree, int identifier) {
         super(rTree, identifier, 0, rTree.leafCapacity);
     }
@@ -74,19 +81,19 @@ public class Leaf extends Node {
 
 
     /**
-     * Finds the leaf node that contains the given ID and matches the specified region.
-     * For performance optimization, this method:
-     * <ol>
-     *   <li>First checks if the entry ID exists</li>
-     *   <li>Only performs region comparison if ID matches</li>
-     * </ol>
-     *
-     * @param mbr The minimum bounding region to match against the entry's region
-     * @param id The identifier of the entry to search for
-     * @param pathBuffer A stack to store the traversal path (unused in leaf nodes)
-     * @return this leaf node if both ID and region match, null otherwise
-     * @see Node#findLeaf(int, Region, Stack)
-     */
+      * Finds the leaf node that contains the given entry by matching both ID and region.
+      * For performance optimization, this method implements a two-step validation:
+      * <ol>
+      *   <li>First checks if an entry with the given ID exists in this node</li>
+      *   <li>Then compares the provided region with the entry's MBR if ID matches</li>
+      * </ol>
+      *
+      * @param mbr The minimum bounding region to match against the entry's MBR
+      * @param id The identifier of the entry to search for
+      * @param pathBuffer A stack tracking the traversal path (not used in leaf nodes)
+      * @return this leaf node if an entry with matching ID and region is found, null otherwise
+      * @see Node#findLeaf(int, Region, Stack)
+      */
     @Override
     public Leaf findLeaf(int id, Region mbr, Stack<Integer> pathBuffer) {
         // Check if the entry exists in this node
@@ -106,18 +113,16 @@ public class Leaf extends Node {
      *
      * <p>The distribution of entries is performed according to the configured R-tree variant:
      * <ul>
-     *   <li><b>Linear Split</b> - Chooses split axis and distributions based on extreme coordinates</li>
-     *   <li><b>Quadratic Split</b> - Picks seeds that would waste the most area if grouped together</li>
-     *   <li><b>R*-tree Split</b> - Minimizes overlap and considers different sort dimensions</li>
+     *   <li>Linear Split - Chooses split axis and distributions based on extreme coordinates</li>
+     *   <li>Quadratic Split - Picks seeds that would waste the most area if grouped together</li>
+     *   <li>R*-tree Split - Minimizes overlap and considers different sort dimensions</li>
      * </ul>
      *
-     * @param mbr the minimum bounding region of the new entry
      * @param id the unique identifier for the new entry
-     * @return a two-element array containing the newly created leaf nodes where:
-     *         <ul>
-     *           <li>array[0] - the "left" node containing first partition</li>
-     *           <li>array[1] - the "right" node containing second partition</li>
-     *         </ul>
+     * @param mbr the minimum bounding region of the new entry
+     * @return a two-element array containing the newly created leaf nodes where
+     *         index 0 is the "left" node containing first partition and
+     *         index 1 is the "right" node containing second partition
      * @see SpatialIndex#RtreeVariantLinear
      * @see SpatialIndex#RtreeVariantQuadratic
      * @see SpatialIndex#RtreeVariantRstar
@@ -166,27 +171,27 @@ public class Leaf extends Node {
 
 
     /**
-     * Splits an overfull leaf node into two nodes when insertion would exceed capacity,
-     * considering document associations.
-     * <p>
-     * The split process uses different strategies based on the RTree variant:
-     * <ul>
-     *   <li>Linear/Quadratic - Uses {@code rtreeSplit} with document ID optimization</li>
-     *   <li>R*-Tree - Uses {@code rstarSplit} focusing on spatial relationships</li>
-     * </ul>
-     *
-     * @param mbr the minimum bounding region of the new entry
-     * @param id the identifier of the new entry
-     * @param doc the set of document IDs associated with the entry
-     * @return a two-element array containing the new nodes:
-     *         <ul>
-     *           <li>[0] - left node with first partition of entries</li>
-     *           <li>[1] - right node with second partition of entries</li>
-     *         </ul>
-     * @see SpatialIndex#RtreeVariantLinear
-     * @see SpatialIndex#RtreeVariantQuadratic
-     * @see SpatialIndex#RtreeVariantRstar
-     */
+      * Splits an overfull leaf node into two nodes when insertion would exceed capacity,
+      * considering document associations.
+      * <p>
+      * The split process uses different strategies based on the RTree variant:
+      * <ul>
+      *   <li>Linear/Quadratic - Uses {@code rtreeSplit} with document ID optimization</li>
+      *   <li>R*-Tree - Uses {@code rstarSplit} focusing on spatial relationships</li>
+      * </ul>
+      *
+      * @param id The identifier of the new entry
+      * @param mbr The minimum bounding region of the new entry
+      * @param doc The set of document IDs associated with the entry
+      * @return A two-element array containing the new nodes:
+      *         <ul>
+      *           <li>[0] - left node with first partition of entries</li>
+      *           <li>[1] - right node with second partition of entries</li>
+      *         </ul>
+      * @see SpatialIndex#RtreeVariantLinear
+      * @see SpatialIndex#RtreeVariantQuadratic
+      * @see SpatialIndex#RtreeVariantRstar
+      */
     @Override
     protected Node[] split(int id, Region mbr, HashSet<Integer> doc) {
         rTree.stats.splits++;
@@ -231,22 +236,24 @@ public class Leaf extends Node {
 
 
     /**
-     * Deletes a data entry with the specified ID from this leaf node and rebalances the tree.
-     * <p>
-     * The deletion process follows these steps:
-     * <ol>
-     *   <li>Locates and removes the entry matching the given ID</li>
-     *   <li>Updates node in storage to reflect removal</li>
-     *   <li>Triggers tree condensing to handle underflow</li>
-     *   <li>Reinserts entries from eliminated nodes to maintain balance</li>
-     * </ol>
-     *
-     * @param id The identifier of the data entry to delete
-     * @param pathBuffer Stack containing the traversal path from root to this leaf node,
-     *                   used for upward traversal during the tree condensing phase
-     * @throws IllegalStateException if the R-tree is in an invalid state
-     * @see #condenseTree(Stack, Stack)
-     */
+      * Deletes a data entry with the specified ID from this leaf node and rebalances the tree.
+      * <p>
+      * The deletion process follows these steps:
+      * <ol>
+      *   <li>Verifies entry existence in the current leaf node</li>
+      *   <li>Removes the entry and updates node statistics</li>
+      *   <li>Writes the modified node back to storage</li>
+      *   <li>Performs tree condensing to handle potential underflow</li>
+      *   <li>Reinserts orphaned entries from eliminated nodes</li>
+      * </ol>
+      *
+      * @param id The identifier of the data entry to delete
+      * @param pathBuffer Stack containing the traversal path from root to this leaf node,
+      *                   used for upward traversal during tree condensing
+      * @see #condenseTree(Stack, Stack) For tree reorganization after deletion
+      * @see #deleteEntry(int) For entry removal from the node
+      * @see AbstractRTree#writeNode(Node) For persisting node changes
+      */
     public void deleteData(int id, Stack<Integer> pathBuffer) {
         // Check if the entry exists in this node
         if (!nodeEntries.containsKey(id)) {
@@ -269,18 +276,9 @@ public class Leaf extends Node {
             for (Map.Entry<Integer, NodeEntry> entry : node.nodeEntries.entrySet()) {
                 // Create overflow table for each insertion
                 HashMap<Integer, Boolean> overflowTableMap = new HashMap<>(rTree.stats.treeHeight);
-                //boolean[] overflowTable = new boolean[rTree.stats.treeHeight];
-                // Java initializes boolean arrays to false by default, so no need for explicit initialization
 
                 NodeEntry nodeEntry = entry.getValue();
 
-                // Reinsert the entry
-//                rTree.insertDataImpl(
-//                        nodeEntry.getIdentifier(),
-//                        nodeEntry.getMBR(),
-//                        node.level,
-//                        overflowTable
-//                );
                 rTree.insertDataImpl(
                         nodeEntry.getIdentifier(),
                         nodeEntry.getMBR(),
@@ -302,25 +300,10 @@ public class Leaf extends Node {
      * @param doc The set of document IDs associated with the entry to be deleted
      */
     public void deleteData(int id, Stack<Integer> pathBuffer, HashSet<Integer> doc) {
-        // Find the entry matching the ID and document set
-//        NodeEntry entryToDelete = null;
-//        for (Map.Entry<Integer, NodeEntry> entry : nodeEntries.entrySet()) {
-//            if (entry.getKey() == id &&
-//                    entry.getValue().getDocument() != null &&
-//                    entry.getValue().getDocument().equals(doc)) {
-//                entryToDelete = entry.getValue();
-//                break;
-//            }
-//        }
-
+        // Check if the entry exists in this node
         if (!nodeEntries.containsKey(id)) {
             return;
         }
-
-        // If ID not found or document set doesn't match, nothing to delete
-//        if (entryToDelete == null) {
-//            return;
-//        }
 
         // Decrement the total data count for the specific entry being removed.
         if (rTree.stats != null) {
@@ -357,7 +340,6 @@ public class Leaf extends Node {
                     // Fallback to non-document insertion (for leaf entries without docs)
                     // or for reinserting children of internal nodes.
                     HashMap<Integer, Boolean> overflowTableMap = new HashMap<>(rTree.stats.treeHeight);
-                    //boolean[] overflowTable = new boolean[rTree.stats.treeHeight];
                     int levelOfEntryToReinsert;
 
                     if (node.isLeaf()) { // Reinserting data from a leaf node
