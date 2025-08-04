@@ -229,6 +229,8 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
     }
 
 
+
+
     /**
       * Optimized rankingSum implementation that calculates weighted document scores.
       * This method avoids copying posting lists for better memory efficiency and performance.
@@ -394,7 +396,7 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
       *         Documents not containing any keywords will be excluded from the results.
       */
     @Override
-    public HashMap<Integer, Double> calculateTextualRelevancy(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights) {
+    public HashMap<Integer, Double> calculateTextualRelevancy(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights, SimilarityType similarityType) {
         HashMap<Integer, InvertedListEntry> list1 = nodeInvListStorage.get(nodeId1);
         HashMap<Integer, InvertedListEntry> list2 = nodeInvListStorage.get(nodeId2);
 
@@ -407,14 +409,32 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
 
         // Process keywords for each list separately to avoid unnecessary merging
         if (list1 != null) {
-            processKeywordsForList(list1, keywords, keywordWeights, relevancyScores);
+            processKeywordsBySimilarityType(list1, keywords, keywordWeights, relevancyScores, similarityType);
         }
 
         if (list2 != null && nodeId1 != nodeId2) {
-            processKeywordsForList(list2, keywords, keywordWeights, relevancyScores);
+            processKeywordsBySimilarityType(list2, keywords, keywordWeights, relevancyScores, similarityType);
         }
 
         return relevancyScores;
+    }
+
+
+    private void processKeywordsBySimilarityType(HashMap<Integer, InvertedListEntry> invertedList,
+                                                 List<Integer> keywords, List<Double> keywordWeights,
+                                                 HashMap<Integer, Double> relevancyScores, SimilarityType similarityType) {
+        switch (similarityType) {
+            case WEIGHTED_JACCARD:
+                processKeywordsForListWithWeightedJaccard(invertedList, keywords, keywordWeights, relevancyScores);
+                break;
+            case COSINE:
+                processKeywordsForListWithCosineSimilarity(invertedList, keywords, keywordWeights, relevancyScores);
+                break;
+            case WEIGHTED_SUM:
+            default:
+                processKeywordsForList(invertedList, keywords, keywordWeights, relevancyScores);
+                break;
+        }
     }
 
 
@@ -440,11 +460,120 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
                 continue;
             }
 
+            // Calculate normalization factor for this term
+            double maxWeight = entry.pl.stream()
+                    .mapToDouble(posting -> posting.weight)
+                    .max()
+                    .orElse(1.0);
+
             for (PlEntry posting : entry.pl) {
-                relevancyScores.merge(posting.documentId, posting.weight * weight, Double::sum);
+                double normalizedScore = (posting.weight / maxWeight) * weight;
+                relevancyScores.merge(posting.documentId, normalizedScore, Double::sum);
             }
         }
     }
+
+
+
+
+    private void processKeywordsForListWithWeightedJaccard(HashMap<Integer, InvertedListEntry> invertedList,
+                                        List<Integer> keywords, List<Double> keywordWeights,
+                                        HashMap<Integer, Double> relevancyScores) {
+        // For weighted Jaccard: score(D) = sum(min(q_w, d_w)) / sum(max(q_w, d_w)) over all query terms
+        // We'll accumulate numerator and denominator for each document
+        HashMap<Integer, Double> numerator = new HashMap<>();
+        HashMap<Integer, Double> denominator = new HashMap<>();
+        Set<Integer> allDocuments = new HashSet<>();
+
+        // First pass: collect all documents that contain any query term
+        for (int keyword : keywords) {
+            InvertedListEntry entry = invertedList.get(keyword);
+            if (entry != null && !entry.pl.isEmpty()) {
+                for (PlEntry posting : entry.pl) {
+                    allDocuments.add(posting.documentId);
+                }
+            }
+        }
+
+        // Second pass: calculate weighted Jaccard for each query term
+        for (int i = 0; i < keywords.size(); i++) {
+            int keyword = keywords.get(i);
+            double queryWeight = keywordWeights.get(i);
+
+            InvertedListEntry entry = invertedList.get(keyword);
+            Set<Integer> docsWithTerm = new HashSet<>();
+
+            // Process documents that contain this term
+            if (entry != null && !entry.pl.isEmpty()) {
+                for (PlEntry posting : entry.pl) {
+                    docsWithTerm.add(posting.documentId);
+                    double minWeight = Math.min(queryWeight, posting.weight);
+                    double maxWeight = Math.max(queryWeight, posting.weight);
+                    numerator.merge(posting.documentId, minWeight, Double::sum);
+                    denominator.merge(posting.documentId, maxWeight, Double::sum);
+                }
+            }
+
+            // For documents that don't contain this term, add queryWeight to denominator only
+            // (numerator gets 0 contribution since min(queryWeight, 0) = 0)
+            for (Integer docId : allDocuments) {
+                if (!docsWithTerm.contains(docId)) {
+                    denominator.merge(docId, queryWeight, Double::sum);
+                }
+            }
+        }
+
+        // Final weighted Jaccard score for each doc
+        for (Map.Entry<Integer, Double> entry : denominator.entrySet()) {
+            int docId = entry.getKey();
+            double denom = entry.getValue();
+            double num = numerator.getOrDefault(docId, 0.0);
+            if (denom > 0) {
+                relevancyScores.put(docId, num / denom);
+            }
+        }
+    }
+
+
+    private void processKeywordsForListWithCosineSimilarity(HashMap<Integer, InvertedListEntry> invertedList,
+                                       List<Integer> keywords, List<Double> keywordWeights,
+                                       HashMap<Integer, Double> relevancyScores) {
+        // Step 1: Build the query vector and calculate its magnitude (L2)
+        double queryNorm = Math.sqrt(keywordWeights.stream().mapToDouble(w -> w * w).sum());
+
+        // Step 2: Accumulate dot products and build document vectors
+        HashMap<Integer, Double> docDotProduct = new HashMap<>();
+        HashMap<Integer, Double> docNormSquared = new HashMap<>();
+
+        for (int i = 0; i < keywords.size(); i++) {
+            int keyword = keywords.get(i);
+            double queryWeight = keywordWeights.get(i);
+
+            InvertedListEntry entry = invertedList.get(keyword);
+            if (entry == null || entry.pl.isEmpty()) {
+                continue;
+            }
+
+            for (PlEntry posting : entry.pl) {
+                // Partial dot product
+                docDotProduct.merge(posting.documentId, posting.weight * queryWeight, Double::sum);
+                // Sum of squares for the document norm
+                docNormSquared.merge(posting.documentId, posting.weight * posting.weight, Double::sum);
+            }
+        }
+
+        // Step 3: Calculate cosine similarity for each document
+        for (Map.Entry<Integer, Double> entry : docDotProduct.entrySet()) {
+            int docId = entry.getKey();
+            double dotProduct = entry.getValue();
+            double docNorm = Math.sqrt(docNormSquared.get(docId));
+            if (docNorm > 0 && queryNorm > 0) {
+                double cosineSim = dotProduct / (docNorm * queryNorm);
+                relevancyScores.put(docId, cosineSim);
+            }
+        }
+    }
+
 
     /**
       * Calculates the textual relevancy scores between two nodes with cluster enhancement.
@@ -463,7 +592,7 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
       *         Documents not containing any keywords will be excluded from the results.
       */
     @Override
-    public HashMap<Integer, Double> calculateTextualRelevancyClusterEnhance(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights) {
+    public HashMap<Integer, Double> calculateTextualRelevancyClusterEnhance(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights, SimilarityType similarityType) {
         HashMap<Integer, InvertedListEntry> list1 = nodeInvListStorage.get(nodeId1);
         HashMap<Integer, InvertedListEntry> list2 = nodeInvListStorage.get(nodeId2);
 
@@ -475,22 +604,178 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
         // If numberOfClusters is not positive, use standard calculateTextualRelevancy as fallback
         if (this.numberOfClusters <= 0) {
             logger.warn("calculateTextualRelevancyClusterEnhance called with numberOfClusters <= 0. Falling back to standard calculateTextualRelevancy.");
-            return calculateTextualRelevancy(nodeId1, nodeId2, keywords, keywordWeights);
+            return calculateTextualRelevancy(nodeId1, nodeId2, keywords, keywordWeights, similarityType);
         }
 
         HashMap<Integer, Double> relevancyScores = new HashMap<>();
 
         // Process keywords for each list separately to avoid unnecessary merging
         if (list1 != null) {
-            processKeywordsForListClusterEnhance(list1, keywords, keywordWeights, relevancyScores);
+            processKeywordsBySimilarityTypeClusterEnhance(list1, keywords, keywordWeights, relevancyScores, similarityType);
         }
 
         if (list2 != null && nodeId1 != nodeId2) {
-            processKeywordsForListClusterEnhance(list2, keywords, keywordWeights, relevancyScores);
+            processKeywordsBySimilarityTypeClusterEnhance(list2, keywords, keywordWeights, relevancyScores, similarityType);
         }
 
         return relevancyScores;
     }
+
+    private void processKeywordsBySimilarityTypeClusterEnhance(HashMap<Integer, InvertedListEntry> invertedList,
+                                                 List<Integer> keywords, List<Double> keywordWeights,
+                                                 HashMap<Integer, Double> relevancyScores, SimilarityType similarityType) {
+        switch (similarityType) {
+            case WEIGHTED_JACCARD:
+                processKeywordsForListWithWeightedJaccardClusterEnhance(invertedList, keywords, keywordWeights, relevancyScores);
+                System.out.println("Resulting relevancy scores: " + relevancyScores);
+                break;
+            case COSINE:
+                processKeywordsForListWithCosineSimilarityClusterEnhance(invertedList, keywords, keywordWeights, relevancyScores);
+                break;
+            case WEIGHTED_SUM:
+            default:
+                processKeywordsForListClusterEnhance(invertedList, keywords, keywordWeights, relevancyScores);
+                break;
+        }
+    }
+
+    // TODO NEED TESTING
+    private void processKeywordsForListWithCosineSimilarityClusterEnhance(HashMap<Integer, InvertedListEntry> invertedList,
+                                                                          List<Integer> keywords, List<Double> keywordWeights,
+                                                                          HashMap<Integer, Double> relevancyScores) {
+        // Calculate query norm (same for all clusters)
+        double queryNorm = Math.sqrt(keywordWeights.stream().mapToDouble(w -> w * w).sum());
+
+        // Store per-document, per-cluster data: docId -> cluster -> [dotProduct, normSquared]
+        HashMap<Integer, Map<Integer, double[]>> docClusterData = new HashMap<>();
+
+        // Process each keyword
+        for (int i = 0; i < keywords.size(); i++) {
+            int keyword = keywords.get(i);
+            double queryWeight = keywordWeights.get(i);
+
+            InvertedListEntry entry = invertedList.get(keyword);
+            if (entry == null || entry.pl.isEmpty()) {
+                continue;
+            }
+
+            for (PlEntry posting : entry.pl) {
+                if (posting.cluster < 0 || posting.cluster >= this.numberOfClusters) {
+                    logger.warn("Invalid cluster ID {} for document {}, term {}. Skipping entry.",
+                            posting.cluster, posting.documentId, keyword);
+                    continue;
+                }
+
+                // Get or create cluster data for this document
+                Map<Integer, double[]> clusterData = docClusterData.computeIfAbsent(posting.documentId,
+                        k -> new HashMap<>());
+                double[] data = clusterData.computeIfAbsent(posting.cluster, k -> new double[2]); // [dotProduct, normSquared]
+
+                // Accumulate dot product and norm squared for this cluster
+                data[0] += posting.weight * queryWeight; // dot product
+                data[1] += posting.weight * posting.weight; // norm squared
+            }
+        }
+
+        // Calculate cosine similarity for each document, taking max across clusters
+        for (Map.Entry<Integer, Map<Integer, double[]>> docEntry : docClusterData.entrySet()) {
+            int docId = docEntry.getKey();
+            double maxCosineSim = 0.0;
+
+            // Find maximum cosine similarity across all clusters for this document
+            for (double[] clusterData : docEntry.getValue().values()) {
+                double dotProduct = clusterData[0];
+                double docNorm = Math.sqrt(clusterData[1]);
+
+                if (docNorm > 0 && queryNorm > 0) {
+                    double cosineSim = dotProduct / (docNorm * queryNorm);
+                    maxCosineSim = Math.max(maxCosineSim, cosineSim);
+                }
+            }
+
+            if (maxCosineSim > 0) {
+                relevancyScores.merge(docId, maxCosineSim, Double::sum);
+            }
+        }
+    }
+
+
+    // TODO NEED TESTING
+    private void processKeywordsForListWithWeightedJaccardClusterEnhance(
+                        HashMap<Integer, InvertedListEntry> invertedList,
+                        List<Integer> keywords, List<Double> keywordWeights,
+                        HashMap<Integer, Double> relevancyScores) {
+
+        // docId -> clusterId -> [numerator, denominator]
+        Map<Integer, Map<Integer, double[]>> docClusterScores = new HashMap<>();
+
+        // Pre-compute some query metadata
+        Set<Integer> queryTerms = new HashSet<>(keywords.size());
+        // Calculate the sum of all query weights once
+        final double queryWeightSum = keywordWeights.stream().mapToDouble(Double::doubleValue).sum();
+        for (int i = 0; i < keywords.size(); i++) {
+            queryTerms.add(keywords.get(i));
+        }
+
+        // First pass: Efficiently accumulate numerator and denominator for docs/clusters
+        for (int i = 0; i < keywords.size(); i++) {
+            int keyword = keywords.get(i);
+            double queryWeight = keywordWeights.get(i);
+
+            InvertedListEntry entry = invertedList.get(keyword);
+            if (entry == null || entry.pl == null || entry.pl.isEmpty()) continue;
+
+            // Process all postings for this term
+            for (PlEntry posting : entry.pl) {
+                // Skip invalid clusters
+                int cluster = posting.cluster;
+                if (cluster < 0 || cluster >= this.numberOfClusters) {
+                    logger.warn("Invalid cluster ID {} for document {}, term {}. Skipping entry.",
+                            cluster, posting.documentId, keyword);
+                    continue;
+                }
+
+                int docId = posting.documentId;
+                Map<Integer, double[]> clusterMap = docClusterScores.computeIfAbsent(docId, k -> new HashMap<>());
+                // Create a final copy of queryWeightSum for the lambda
+                final double finalQueryWeightSum = queryWeightSum;
+                double[] scores = clusterMap.computeIfAbsent(cluster, k -> {
+                    double[] s = new double[2];
+                    // Initialize denominator with sum of all query weights
+                    // (We'll subtract the weights of matching terms later)
+                    s[1] = finalQueryWeightSum;
+                    return s;
+                });
+
+                double minWeight = Math.min(queryWeight, posting.weight);
+                double maxWeight = Math.max(queryWeight, posting.weight);
+                scores[0] += minWeight; // numerator
+
+                // For denominator, subtract query weight (will add maxWeight instead)
+                scores[1] = scores[1] - queryWeight + maxWeight;
+            }
+        }
+
+        // Final: Calculate max Jaccard score for each document across clusters
+        for (Map.Entry<Integer, Map<Integer, double[]>> docEntry : docClusterScores.entrySet()) {
+            int docId = docEntry.getKey();
+            double maxScore = 0.0;
+
+            for (double[] scoreData : docEntry.getValue().values()) {
+                double numerator = scoreData[0];
+                double denominator = scoreData[1];
+                if (denominator > 0) {
+                    double score = numerator / denominator;
+                    maxScore = Math.max(maxScore, score);
+                }
+            }
+
+            if (maxScore > 0) {
+                relevancyScores.put(docId, maxScore);
+            }
+        }
+    }
+
 
 
     /**
@@ -506,7 +791,7 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
     private void processKeywordsForListClusterEnhance(HashMap<Integer, InvertedListEntry> invertedList,
                                                       List<Integer> keywords, List<Double> keywordWeights,
                                                       HashMap<Integer, Double> relevancyScores) {
-        // Stores docId -> array_of_scores_per_cluster
+        // Stores docId -> array_of_accumulated_scores_per_cluster
         HashMap<Integer, double[]> docClusterScores = new HashMap<>();
 
         for (int i = 0; i < keywords.size(); i++) {
@@ -525,25 +810,26 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
                     continue;
                 }
 
-                // Add score to the appropriate cluster for this document
+                // Accumulate score for this keyword in the appropriate cluster for this document
                 double[] scoresForDoc = docClusterScores.computeIfAbsent(posting.documentId,
                         k -> new double[this.numberOfClusters]);
                 scoresForDoc[posting.cluster] += posting.weight * weight;
             }
         }
 
-        // Find the maximum score across clusters for each document
+        // For each document, find the cluster with the highest accumulated score
+        // and add it to relevancy scores (don't sum with existing scores from other lists)
         for (Map.Entry<Integer, double[]> entry : docClusterScores.entrySet()) {
             int docId = entry.getKey();
-            double[] scores = entry.getValue();
-            double maxScore = Arrays.stream(scores).max().orElse(0.0);
+            double[] clusterScores = entry.getValue();
+            double maxClusterScore = Arrays.stream(clusterScores).max().orElse(0.0);
 
-            if (maxScore > 0) {
-                relevancyScores.merge(docId, maxScore, Double::sum);
+            if (maxClusterScore > 0) {
+                // Take the maximum between existing relevancy score and this list's max cluster score
+                relevancyScores.merge(docId, maxClusterScore, Double::sum);
             }
         }
     }
-
 
 
     // TODO TESTING
