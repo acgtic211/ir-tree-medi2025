@@ -12,14 +12,9 @@ public interface IStatistics {
     long getAdjustments();
     long getQueryResults();
     int getTreeHeight();
-
     int getLeafNodeCount();
-
     void setDataCount(int totalEntries);
-
     void addNodeInLevel(int i);
-
     void setTreeHeight(int level);
-
     int getNumberOfNodesInLevel(int level);
 }
