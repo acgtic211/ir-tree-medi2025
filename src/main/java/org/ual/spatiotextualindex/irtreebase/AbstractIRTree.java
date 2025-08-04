@@ -4,18 +4,18 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import org.ual.documentindex.IDocumentIndex;
+import org.ual.documentindex.SimilarityType;
 import org.ual.query.Query;
 import org.ual.querytype.AggregateSKNNQuery;
 import org.ual.querytype.SKJoinQuery;
 import org.ual.querytype.SKNNQuery;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatialindex.rtree.RefactoredRTree;
+import org.ual.spatialindex.rtree.RTree;
 import org.ual.spatialindex.rtreebase.Node;
 import org.ual.spatialindex.spatialindex.*;
 import org.ual.spatialindex.spatialindex.Cost;
 import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
-import sun.reflect.generics.reflectiveObjects.NotImplementedException;
 
 import java.util.*;
 
@@ -38,33 +38,17 @@ import java.util.*;
  * pruning based on both spatial proximity and keyword relevance simultaneously. This enables
  * faster query processing compared to sequential filtering approaches.
  *
- * @see RefactoredRTree
+ * @see RTree
  * @see ISpatioTextualIndex
  * @see IDocumentIndex
  */
-public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioTextualIndex {
+public abstract class AbstractIRTree extends RTree implements ISpatioTextualIndex {
     private static final Logger logger = LogManager.getLogger(AbstractIRTree.class);
 
     private static final int DEFAULT_NUMBER_CLUSTERS = 0;
     private static final double DEFAULT_BETA_AREA = 0.1;
 
     protected final int numberOfClusters;
-
-    /**
-     * Enumeration for different join strategies used in spatio-textual queries.
-     * This defines how spatial and textual components are combined during query processing.
-     */
-    public enum JoinStrategy { PLANE_SWEEP, NONE }
-
-    /**
-     * Enumeration for different threshold adjustment strategies used in spatio-textual queries.
-     * This defines how the thresholds for pruning results are adjusted during query processing.
-     *
-     * STRICT: Uses strict thresholds for pruning based on individual spatial and textual thresholds.
-     * COMBINED: Uses a combined threshold that considers both spatial and textual relevance together, adjusted by alpha.
-     *
-     */
-    public enum ThresholdAdjustment { STRICT, COMBINED_COST}
 
     /**
      * Constructs an IRTreeBase instance with the specified properties, storage manager, and dataset parameters.
@@ -96,7 +80,7 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
      * like NumberOfClusters and BetaArea that extend the base R-tree properties.
      *
      * @see #defaultValues
-     * @see RefactoredRTree#registerSubclassDefaultValues()
+     * @see RTree#registerSubclassDefaultValues()
      */
     @Override
     protected void registerSubclassDefaultValues() {
@@ -955,15 +939,15 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
       * @param query SKJoinQuery object containing keywords and query parameters
       * @param spatialThreshold Maximum spatial distance threshold for joining objects
       * @param textualThreshold Minimum textual similarity threshold for joining objects
-      * @param thresholdAdjustment Strategy for adjusting thresholds (STRICT or COMBINED_COST)
+      * @param thresholdPolicy Strategy for adjusting thresholds (STRICT or COMBINED_COST)
       * @param joinStrategy Strategy for joining node entries (PLANE_SWEEP or NONE)
       * @return List of result pairs sorted by ascending combined cost (best matches first)
       */
     @Override
     public List<SKJoinQuery.Result> selfJoinSKQueryBestFirst(IDocumentIndex invertedFile, SKJoinQuery query,
                                                              float spatialThreshold, float textualThreshold,
-                                                             ThresholdAdjustment thresholdAdjustment,
-                                                             JoinStrategy joinStrategy) {
+                                                             ThresholdPolicy thresholdPolicy,
+                                                             JoinStrategy joinStrategy, SimilarityType similarityType) {
         // Initialize priority queue for best-first traversal
         PriorityQueue<NNEntryPair> queue = new PriorityQueue<>(new NNEntryPairComparator());
         queue.add(new NNEntryPair(new RtreeEntry(rootID, false), new RtreeEntry(rootID, false), Double.MIN_VALUE, Double.MAX_VALUE, Double.MIN_VALUE));
@@ -1013,11 +997,11 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
                     // Calculate textual similarity bounds for the pair of nodes
                     if (numberOfClusters > 0) {
                         relevanceScores = invertedFile.calculateTextualRelevancyClusterEnhance(
-                                nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
+                                nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType);
                     } else {
                         // Use standard relevance calculation
                         relevanceScores = invertedFile.calculateTextualRelevancy(
-                                nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
+                                nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType);
                     }
 
                     // Early exit if either node has no relevant keywords
@@ -1153,13 +1137,14 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
       * @param query Query parameters including keywords and their weights
       * @param spatialThreshold Maximum allowed spatial distance between object pairs
       * @param textualThreshold Minimum required textual similarity between pairs
-      * @param thresholdAdjustment Strategy for adjusting thresholds (STRICT or COMBINED_COST)
+      * @param thresholdPolicy Strategy for adjusting thresholds (STRICT or COMBINED_COST)
       * @return List of matching object pairs sorted by combined similarity score
       */
     @Override
     public List<SKJoinQuery.Result> selfJoinSKQueryRecursive(IDocumentIndex invertedFile, SKJoinQuery query,
                                                              float spatialThreshold, float textualThreshold,
-                                                             ThresholdAdjustment thresholdAdjustment, JoinStrategy joinStrategy) {
+                                                             ThresholdPolicy thresholdPolicy, JoinStrategy joinStrategy,
+                                                             SimilarityType similarityType) {
         List<SKJoinQuery.Result> results = new ArrayList<>();
 
         // Start recursive traversal from root
@@ -1169,7 +1154,8 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
                 Double.MIN_VALUE, Double.MAX_VALUE, Double.MIN_VALUE
         );
 
-        selfJoinSKQueryRecursiveTraversal(rootEntry, invertedFile, query, spatialThreshold, textualThreshold, thresholdAdjustment, joinStrategy, results);
+        selfJoinSKQueryRecursiveTraversal(rootEntry, invertedFile, query, spatialThreshold, textualThreshold,
+                thresholdPolicy, joinStrategy, similarityType, results);
 
         // Sort results by combined score (best first)(lower is better)
         Collections.sort(results);
@@ -1188,14 +1174,14 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
       * @param query Query parameters including keywords and weights
       * @param spatialThreshold Maximum allowed spatial distance between pairs
       * @param textualThreshold Minimum required textual similarity between pairs
-      * @param thresholdAdjustment Strategy for threshold application (STRICT or COMBINED_COST)
+      * @param thresholdPolicy Strategy for threshold application (STRICT or COMBINED_COST)
       * @param joinStrategy Algorithm strategy for joining nodes (PLANE_SWEEP or NONE)
       * @param results List to collect matching object pairs that meet all criteria
       */
     private void selfJoinSKQueryRecursiveTraversal(NNEntryPair pairEntry, IDocumentIndex invertedFile,
                                                    SKJoinQuery query, float spatialThreshold, float textualThreshold,
-                                                   ThresholdAdjustment thresholdAdjustment, JoinStrategy joinStrategy,
-                                                   List<SKJoinQuery.Result> results) {
+                                                   ThresholdPolicy thresholdPolicy, JoinStrategy joinStrategy,
+                                                   SimilarityType similarityType, List<SKJoinQuery.Result> results) {
         final RtreeEntry rtentryX = pairEntry.entry1;
         final RtreeEntry rtentryY = pairEntry.entry2;
         final int nodeIdX = rtentryX.getIdentifier();
@@ -1210,7 +1196,7 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
         // Base case: both nodes are leaf nodes (level 0)
         if (nodeX.isLeaf() && nodeY.isLeaf()) {
             processLeafNodes(nodeX, nodeY, isSelfJoin, invertedFile, query,
-                            spatialThreshold, textualThreshold, thresholdAdjustment, results);
+                            spatialThreshold, textualThreshold, thresholdPolicy, similarityType, results);
             return;
         }
 
@@ -1218,11 +1204,11 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
         switch (joinStrategy) {
             case PLANE_SWEEP:
                 processInternalNodesWithPlainSweep(nodeX, nodeY, invertedFile, query,
-                        spatialThreshold, textualThreshold, thresholdAdjustment, joinStrategy, results);
+                        spatialThreshold, textualThreshold, thresholdPolicy, joinStrategy, similarityType, results);
                 break;
-            case NONE:
+            case DEFAULT:
                 processInternalNodes(nodeX, nodeY, invertedFile, query,
-                        spatialThreshold, textualThreshold, thresholdAdjustment, joinStrategy, results);
+                        spatialThreshold, textualThreshold, thresholdPolicy, joinStrategy, similarityType, results);
                 break;
             default:
                 throw new IllegalArgumentException("Unsupported join strategy: " + joinStrategy);
@@ -1249,23 +1235,24 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
       * @param query Contains search keywords and their associated weights
       * @param spatialThreshold Maximum allowed spatial distance between POI pairs
       * @param textualThreshold Minimum required textual similarity between POI pairs
-      * @param thresholdAdjustment Strategy for applying thresholds (STRICT or COMBINED_COST)
+      * @param thresholdPolicy Strategy for applying thresholds (STRICT or COMBINED_COST)
       * @param results Collection to store matching POI pairs that satisfy all criteria
       */
     private void processLeafNodes(Node nodeX, Node nodeY, boolean isSelfJoin,
                                   IDocumentIndex invertedFile, SKJoinQuery query,
                                   float spatialThreshold, float textualThreshold,
-                                  ThresholdAdjustment thresholdAdjustment, List<SKJoinQuery.Result> results) {
+                                  ThresholdPolicy thresholdPolicy,
+                                  SimilarityType similarityType, List<SKJoinQuery.Result> results) {
 
         // Pre-calculate textual relevance scores once
         HashMap<Integer, Double> relevanceScores = null;
         if (textualThreshold > 0) {
             if (numberOfClusters > 0) {
                 relevanceScores = invertedFile.calculateTextualRelevancyClusterEnhance(
-                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType);
             } else {
                 relevanceScores = invertedFile.calculateTextualRelevancy(
-                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType);
             }
 
             if (relevanceScores == null || relevanceScores.isEmpty()) {
@@ -1305,12 +1292,12 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
                             relevanceScores.getOrDefault(objectIdY, 0.0));
                 }
 
-                if (thresholdAdjustment == ThresholdAdjustment.STRICT) {
+                if (thresholdPolicy == ThresholdPolicy.STRICT) {
                     // Strict pruning: skip if spatial distance exceeds threshold or textual similarity is below threshold
                     if (spatialDistance > spatialThreshold || textualSimilarity < textualThreshold) {
                         continue;
                     }
-                } else if (thresholdAdjustment == ThresholdAdjustment.COMBINED_COST) {
+                } else if (thresholdPolicy == ThresholdPolicy.COMBINED_COST) {
                     // Combined pruning: calculate combined score
                     double combinedScore = combinedScore(spatialDistance, textualSimilarity);
                     // Check if combined score exceeds threshold (lower is better)
@@ -1318,7 +1305,7 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
                         continue;
                     }
                 } else {
-                    throw new IllegalArgumentException("Unsupported threshold adjustment strategy: " + thresholdAdjustment);
+                    throw new IllegalArgumentException("Unsupported threshold adjustment strategy: " + thresholdPolicy);
                 }
 
                 results.add(new SKJoinQuery.Result(objectIdX, objectIdY, spatialDistance, textualSimilarity,
@@ -1346,24 +1333,24 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
       * @param query Contains search keywords and their weights
       * @param spatialThreshold Maximum allowed spatial distance between node pairs
       * @param textualThreshold Minimum required textual similarity between node pairs
-      * @param thresholdAdjustment Strategy for threshold application (STRICT or COMBINED_COST)
+      * @param thresholdPolicy Strategy for threshold application (STRICT or COMBINED_COST)
       * @param joinStrategy Algorithm strategy for joining nodes (PLANE_SWEEP or NONE)
       * @param results Collection to store matching pairs that satisfy all criteria
       */
     private void processInternalNodes(Node nodeX, Node nodeY,
                                       IDocumentIndex invertedFile, SKJoinQuery query,
                                       float spatialThreshold, float textualThreshold,
-                                      ThresholdAdjustment thresholdAdjustment, JoinStrategy joinStrategy,
-                                      List<SKJoinQuery.Result> results) {
+                                      ThresholdPolicy thresholdPolicy, JoinStrategy joinStrategy,
+                                      SimilarityType similarityType, List<SKJoinQuery.Result> results) {
 
         // Pre-calculate textual relevance scores once if textual threshold is active
         HashMap<Integer, Double> relevanceScores = null;
         if (textualThreshold > 0) {
             relevanceScores = (numberOfClusters > 0)
                     ? invertedFile.calculateTextualRelevancyClusterEnhance(
-                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights)
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType)
                     : invertedFile.calculateTextualRelevancy(
-                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType);
 
             // Early exit if no textual relevance found
             if (relevanceScores == null || relevanceScores.isEmpty()) {
@@ -1421,7 +1408,7 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
                 // Recursive traversal
                 selfJoinSKQueryRecursiveTraversal(
                         new NNEntryPair(childEntryX, childEntryY, spatialDistance, textualUpperBound, combinedScore),
-                        invertedFile, query, spatialThreshold, textualThreshold, thresholdAdjustment, joinStrategy, results);
+                        invertedFile, query, spatialThreshold, textualThreshold, thresholdPolicy, joinStrategy, similarityType, results);
             }
         }
     }
@@ -1451,23 +1438,23 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
       * @param query Query parameters containing keywords and their weights
       * @param spatialThreshold Maximum allowed spatial distance between node pairs
       * @param textualThreshold Minimum required textual similarity between node pairs
-      * @param thresholdAdjustment Strategy for applying thresholds (STRICT or COMBINED_COST)
+      * @param thresholdPolicy Strategy for applying thresholds (STRICT or COMBINED_COST)
       * @param joinStrategy Algorithm strategy for joining nodes (PLANE_SWEEP or NONE)
       * @param results Collection to store matching pairs that satisfy all criteria
       */
     private void processInternalNodesWithPlainSweep(Node nodeX, Node nodeY, IDocumentIndex invertedFile, SKJoinQuery query,
                                                     float spatialThreshold, float textualThreshold,
-                                                    ThresholdAdjustment thresholdAdjustment, JoinStrategy joinStrategy,
-                                                    List<SKJoinQuery.Result> results) {
+                                                    ThresholdPolicy thresholdPolicy, JoinStrategy joinStrategy,
+                                                    SimilarityType similarityType, List<SKJoinQuery.Result> results) {
 
         // Pre-calculate textual relevance scores once if textual filtering is needed
         HashMap<Integer, Double> relevanceScores = null;
         if (textualThreshold > 0) {
             relevanceScores = (numberOfClusters > 0)
                     ? invertedFile.calculateTextualRelevancyClusterEnhance(
-                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights)
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType)
                     : invertedFile.calculateTextualRelevancy(
-                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights);
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType);
 
             // Early exit if no textual relevance found
             if (relevanceScores == null || relevanceScores.isEmpty()) {
@@ -1493,7 +1480,7 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
                     combinedScore);
 
             selfJoinSKQueryRecursiveTraversal(entryPair, invertedFile, query,
-                    spatialThreshold, textualThreshold, thresholdAdjustment, joinStrategy, results);
+                    spatialThreshold, textualThreshold, thresholdPolicy, joinStrategy, similarityType, results);
         }
     }
 
@@ -1850,11 +1837,11 @@ public abstract class AbstractIRTree extends RefactoredRTree implements ISpatioT
         return alphaDistribution * spatialCost + alphaComplement * keywordMismatchCost;
     }
 
-    public HashMap<Integer, Double> calculatePairTextualRelevancy(int objectId1, int objectId2, IDocumentIndex invertedFile, List<Integer> keywords, List<Double> keywordWeights) {
+    public HashMap<Integer, Double> calculatePairTextualRelevancy(int objectId1, int objectId2, IDocumentIndex invertedFile, List<Integer> keywords, List<Double> keywordWeights, SimilarityType similarityType) {
         if (numberOfClusters > 0) {
-            return invertedFile.calculateTextualRelevancyClusterEnhance(objectId1, objectId2, keywords, keywordWeights);
+            return invertedFile.calculateTextualRelevancyClusterEnhance(objectId1, objectId2, keywords, keywordWeights, similarityType);
         } else {
-            return invertedFile.calculateTextualRelevancy(objectId1, objectId2, keywords, keywordWeights);
+            return invertedFile.calculateTextualRelevancy(objectId1, objectId2, keywords, keywordWeights, similarityType);
         }
     }
 
