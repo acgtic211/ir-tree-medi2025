@@ -12,7 +12,6 @@ import org.ual.querytype.AggregateSKNNQuery;
 import org.ual.querytype.SKNNQuery;
 import org.ual.spatialindex.parameters.Dataset;
 import org.ual.spatialindex.parameters.ParametersFactory;
-import org.ual.spatialindex.rtree.RefactoredRTree;
 import org.ual.spatialindex.rtree.Statistics;
 import org.ual.spatialindex.rtreebase.Leaf;
 import org.ual.spatialindex.rtreebase.Node;
@@ -25,8 +24,6 @@ import org.ual.spatialindex.storagemanager.NodeStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
 import org.ual.spatialindex.parameters.DatasetParameters;
 import org.ual.spatiotextualindex.dirtree.DIRTree;
-import org.ual.spatiotextualindex.dirtree.RefactorDIRTree;
-import org.ual.spatiotextualindex.irtree.IRTree;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -37,15 +34,12 @@ import static org.junit.jupiter.api.Assertions.*;
 // (e.g., as static nested classes, or in the same package/file for testing)
 
 class DIRTreeRefactorTest {
-    private static final Logger log = LogManager.getLogger(DIRTreeTest.class);
-    private RefactorDIRTree tree;
-    private DIRTree oldTree; // Assuming this is used for some legacy operations or comparisons
+    private static final Logger log = LogManager.getLogger(DIRTreeRefactorTest.class);
+    private DIRTree tree;
     private NodeStorageManager storageManager;
-    private NodeStorageManager oldStorageManager; // For legacy operations if needed
     private PropertySet propertySet;
     private DatasetParameters datasetParameters;
     private HashMapInvertedFileIndex documentIndex;
-    private HashMapInvertedFileIndex oldDocumentIndex; // For legacy operations if needed
     private AbstractDocumentStore weightStore;
     private int maxWordsPerDoc = 1000; // Example value, adjust as needed
 
@@ -61,7 +55,6 @@ class DIRTreeRefactorTest {
     void setUp() {
         // 1. Initialize storage manager and properties
         storageManager = new NodeStorageManager(); // Using an in-memory or test-configured storage manager
-        oldStorageManager = new NodeStorageManager(); // For legacy operations if needed
         propertySet = new PropertySet();
         propertySet.setProperty("Dimension", 2);
         propertySet.setProperty("IndexCapacity", 6);
@@ -104,26 +97,19 @@ class DIRTreeRefactorTest {
 
         // 2. Initialize DIRTree instance
         // The DIRTree constructor might use datasetParameters to configure itself.
-        tree = new RefactorDIRTree(propertySet, storageManager, weightStore, datasetParameters);
-        oldTree = new DIRTree(propertySet, oldStorageManager, weightStore, datasetParameters); // For legacy operations if needed
+        tree = new DIRTree(propertySet, storageManager, weightStore, datasetParameters);
 
         HashSet<Integer> documentIds;
         for (Map.Entry<Integer, IShape> entry : sampleSpatialObjects.entrySet()) {
             documentIds = tree.getDocumentStore().readSet(entry.getKey());
             tree.insertData(entry.getKey(), entry.getValue(), documentIds);
-
-            documentIds = oldTree.getDocumentStore().readSet(entry.getKey());
-            oldTree.insertData(null, entry.getValue(), entry.getKey(), documentIds);
         }
 
         documentIndex = new HashMapInvertedFileIndex(0);
-        oldDocumentIndex = new HashMapInvertedFileIndex(0); // For legacy operations if needed
-
 
         // Assuming IRTree.createIRTree correctly utilizes the weightStore and documentIndex
         // for subsequent queries, or makes them available internally.
         tree.createDIRTree(weightStore, documentIndex);
-        oldTree.createDIRTree(weightStore, oldDocumentIndex); // For legacy operations if needed
     }
 
     @Test
@@ -717,193 +703,6 @@ class DIRTreeRefactorTest {
             log.warn("sGNNkExtended returned an empty map, check data and query parameters if results were expected.");
         }
     }
-
-    @Test
-    void testComparisonBetweenOriginalAndRefactoredDIRTree() {
-        // Compare basic statistics
-        compareDIRTreeStatistics(oldTree, tree);
-
-        // Compare document structure validation
-        compareDocumentStructureValidation(oldTree, tree);
-
-        // Compare boolean range query results
-        compareBooleanRangeQueryResults(oldTree, tree, oldDocumentIndex, documentIndex);
-
-        // Compare boolean KNN query results
-        compareBooleanKNNQueryResults(oldTree, tree, oldDocumentIndex, documentIndex);
-
-        // Compare topK KNN query results
-        compareTopKKNNQueryResults(oldTree, tree, oldDocumentIndex, documentIndex);
-
-        // Compare aggregate query results
-        compareAggregateQueryResults(oldTree, tree, oldDocumentIndex, documentIndex);
-    }
-
-    private void compareDIRTreeStatistics(DIRTree original, RefactorDIRTree refactored) {
-        Statistics originalStats = (Statistics) original.getStatistics();
-        Statistics refactoredStats = (Statistics) refactored.getStatistics();
-
-        assertEquals(originalStats.getNumberOfData(), refactoredStats.getNumberOfData(),
-                "Number of data items should be identical");
-        assertEquals(originalStats.getNumberOfNodes(), refactoredStats.getNumberOfNodes(),
-                "Number of nodes should be identical");
-        assertEquals(original.getBetaArea(), refactored.getBetaArea(), 0.001f,
-                "Beta area configuration should be identical");
-
-        log.info("Statistics comparison passed: Original={} data, {} nodes; Refactored={} data, {} nodes",
-                originalStats.getNumberOfData(), originalStats.getNumberOfNodes(),
-                refactoredStats.getNumberOfData(), refactoredStats.getNumberOfNodes());
-    }
-
-    private void compareDocumentStructureValidation(DIRTree original, RefactorDIRTree refactored) {
-        boolean originalValid = original.validateDocumentStructure();
-        boolean refactoredValid = refactored.validateDocumentStructure();
-
-        assertEquals(originalValid, refactoredValid,
-                "Document structure validation should return identical results");
-        assertTrue(originalValid && refactoredValid,
-                "Both trees should have valid document structures");
-
-        log.info("Document structure validation passed: Both trees valid={}", originalValid);
-    }
-
-    private void compareBooleanRangeQueryResults(DIRTree original, RefactorDIRTree refactored,
-                                               HashMapInvertedFileIndex originalIndex,
-                                               HashMapInvertedFileIndex refactoredIndex) {
-        ArrayList<Integer> keywords = new ArrayList<>(Collections.singletonList(101));
-        SKNNQuery query = new SKNNQuery(1, queryPointInRegion, keywords);
-        float radius = 100.0f;
-
-        List<SKNNQuery.Result> originalResults = original.booleanRangeQuery(originalIndex, query, radius);
-        List<SKNNQuery.Result> refactoredResults = refactored.booleanRangeQuery(refactoredIndex, query, radius);
-
-        assertEquals(originalResults.size(), refactoredResults.size(),
-                "Boolean range query should return same number of results");
-
-        Set<Integer> originalIds = originalResults.stream().map(r -> r.id).collect(Collectors.toSet());
-        Set<Integer> refactoredIds = refactoredResults.stream().map(r -> r.id).collect(Collectors.toSet());
-
-        assertEquals(originalIds, refactoredIds,
-                "Boolean range query should return identical document IDs");
-
-        log.info("Boolean range query comparison passed: {} results found", originalResults.size());
-    }
-
-    private void compareBooleanKNNQueryResults(DIRTree original, RefactorDIRTree refactored,
-                                             HashMapInvertedFileIndex originalIndex,
-                                             HashMapInvertedFileIndex refactoredIndex) {
-        ArrayList<Integer> keywords = new ArrayList<>(Collections.singletonList(101));
-        SKNNQuery query = new SKNNQuery(1, queryPointInRegion, keywords);
-        int topk = 2;
-
-        List<SKNNQuery.Result> originalResults = original.booleanKnnQuery(originalIndex, query, topk);
-        List<SKNNQuery.Result> refactoredResults = refactored.booleanKnnQuery(refactoredIndex, query, topk);
-
-        assertEquals(originalResults.size(), refactoredResults.size(),
-                "Boolean KNN query should return same number of results");
-
-        for (int i = 0; i < originalResults.size(); i++) {
-            assertEquals(originalResults.get(i).id, refactoredResults.get(i).id,
-                    "Boolean KNN query result order should be identical at position " + i);
-        }
-
-        log.info("Boolean KNN query comparison passed: {} results in correct order", originalResults.size());
-    }
-
-    private void compareTopKKNNQueryResults(DIRTree original, RefactorDIRTree refactored,
-                                          HashMapInvertedFileIndex originalIndex,
-                                          HashMapInvertedFileIndex refactoredIndex) {
-        ArrayList<Integer> keywords = new ArrayList<>(Collections.singletonList(101));
-        List<Double> keywordWeights = new ArrayList<>(Collections.singletonList(1.0));
-        SKNNQuery query = new SKNNQuery(1, 0.5, queryPointInRegion, keywords, keywordWeights);
-        int topk = 1;
-
-        List<SKNNQuery.Result> originalResults = original.topkKnnQuery(originalIndex, query, topk);
-        List<SKNNQuery.Result> refactoredResults = refactored.topkKnnQuery(refactoredIndex, query, topk);
-
-        assertEquals(originalResults.size(), refactoredResults.size(),
-                "TopK KNN query should return same number of results");
-
-        if (!originalResults.isEmpty()) {
-            for (int i = 0; i < originalResults.size(); i++) {
-                assertEquals(originalResults.get(i).id, refactoredResults.get(i).id,
-                        "TopK KNN query result order should be identical at position " + i);
-                assertEquals(originalResults.get(i).cost, refactoredResults.get(i).cost, 0.001,
-                        "TopK KNN query scores should be identical at position " + i);
-            }
-        }
-
-        log.info("TopK KNN query comparison passed: {} results with identical scores", originalResults.size());
-    }
-
-    private void compareAggregateQueryResults(DIRTree original, RefactorDIRTree refactored,
-                                            HashMapInvertedFileIndex originalIndex,
-                                            HashMapInvertedFileIndex refactoredIndex) {
-        List<Double> defaultKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
-        Query q1 = new Query(1001, 0.5, new Point(new double[]{10.0, 20.0}),
-                new ArrayList<>(Collections.singletonList(101)), defaultKeywordWeights);
-        Query q2 = new Query(1002, 0.5, new Point(new double[]{15.0, 25.0}),
-                new ArrayList<>(Collections.singletonList(102)), defaultKeywordWeights);
-
-        List<Query> queries = Arrays.asList(q1, q2);
-        IAggregator aggregator = AggregatorFactory.getAggregator("SUM");
-        AggregateSKNNQuery gnnkQuery = new AggregateSKNNQuery(1, queries, queries.size(), aggregator);
-        int topk = 1;
-
-        List<AggregateSKNNQuery.Result> originalResults = original.gnnk(originalIndex, gnnkQuery, topk);
-        List<AggregateSKNNQuery.Result> refactoredResults = refactored.gnnk(refactoredIndex, gnnkQuery, topk);
-
-        assertEquals(originalResults.size(), refactoredResults.size(),
-                "Aggregate gNNk query should return same number of results");
-
-        if (!originalResults.isEmpty()) {
-            for (int i = 0; i < originalResults.size(); i++) {
-                assertEquals(originalResults.get(i).id, refactoredResults.get(i).id,
-                        "Aggregate gNNk query result IDs should be identical at position " + i);
-                assertEquals(originalResults.get(i).aggregateCost.getCombinedCost(), refactoredResults.get(i).aggregateCost.getCombinedCost(), 0.001,
-                        "Aggregate gNNk query costs should be identical at position " + i);
-            }
-        }
-
-        log.info("Aggregate query comparison passed: {} results with identical costs", originalResults.size());
-    }
-
-    @Test
-    void testDocumentNodeMappingComparison() {
-        // Compare document-node mappings
-        HashMap<Integer, HashSet<Integer>> originalMapping = oldTree.getDocumentNodeMapping();
-        HashMap<Integer, HashSet<Integer>> refactoredMapping = tree.getDocumentNodeMapping();
-
-        assertEquals(originalMapping.size(), refactoredMapping.size(),
-                "Document-node mapping should have same number of entries");
-
-        for (Map.Entry<Integer, HashSet<Integer>> entry : originalMapping.entrySet()) {
-            Integer docId = entry.getKey();
-            assertTrue(refactoredMapping.containsKey(docId),
-                    "Refactored mapping should contain document ID " + docId);
-            assertEquals(entry.getValue(), refactoredMapping.get(docId),
-                    "Node sets should be identical for document ID " + docId);
-        }
-
-        log.info("Document-node mapping comparison passed: {} documents mapped consistently",
-                originalMapping.size());
-    }
-
-    @Test
-    void testTreeStructureComparison() {
-        // Compare tree structure properties
-        assertEquals(oldTree.getRootIdentifier(), tree.getRootIdentifier(),
-                "Root identifiers should be identical if using same storage");
-
-        // Both trees should validate successfully
-        assertTrue(oldTree.validateDocumentStructure(),
-                "Original tree should have valid document structure");
-        assertTrue(tree.validateDocumentStructure(),
-                "Refactored tree should have valid document structure");
-
-        log.info("Tree structure comparison passed: Both trees have valid structures");
-    }
-
 
 //    @Test
 //    void testGnnkQuery() {

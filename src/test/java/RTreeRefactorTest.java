@@ -2,9 +2,8 @@
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.ual.spatialindex.rtree.BulkLoadMethod;
 import org.ual.spatialindex.rtree.RTree; // Class under test
-import org.ual.spatialindex.rtree.RefactoredRTree;
-import org.ual.spatialindex.rtreebase.BaseNode;
 import org.ual.spatialindex.rtreebase.Node;
 import org.ual.spatialindex.spatialindex.*;
 import org.ual.spatialindex.storagemanager.IStorageManager;
@@ -85,7 +84,7 @@ public class RTreeRefactorTest {
 
     @Test
     void testRTreeInitialization() {
-        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
         assertNotNull(rtree, "RTree instance should not be null.");
         assertTrue(rtree.isIndexValid(), "Newly initialized RTree should be valid.");
         assertEquals(0, rtree.getStatistics().getNumberOfData(), "Newly initialized RTree should have 0 data entries.");
@@ -95,7 +94,7 @@ public class RTreeRefactorTest {
 
     @Test
     void testInsertSingleData() {
-        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
         Region region = new Region(new double[]{1.0, 1.0}, new double[]{2.0, 2.0});
         int id = 101;
 
@@ -113,7 +112,7 @@ public class RTreeRefactorTest {
 
     @Test
     void testInsertMultipleDataCausingSplits() {
-        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
         // Index/Leaf capacity is 4. Inserting 5 items should cause at least one split.
         int numItemsToInsert = 7;
         for (int i = 0; i < numItemsToInsert; i++) {
@@ -137,7 +136,7 @@ public class RTreeRefactorTest {
 
     @Test
     void testDeleteDataFromNonRootLeafNode() {
-        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
         int leafCapacity = (Integer) propertySet.getProperty("LeafCapacity"); // Should be 6 from setUp
 
         // Insert items to cause splits and ensure tree height > 1
@@ -216,7 +215,7 @@ public class RTreeRefactorTest {
 
     @Test
     void testPointLocationQuery() {
-        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
         Region r1 = new Region(new double[]{0,0}, new double[]{1,1});
         Region r2 = new Region(new double[]{2,2}, new double[]{3,3});
         rtree.insertData(1, r1);
@@ -243,7 +242,7 @@ public class RTreeRefactorTest {
 
     @Test
     void testIntersectionQuery() {
-        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
         Region r1 = new Region(new double[]{0,0}, new double[]{2,2}); // id 1
         Region r2 = new Region(new double[]{1,1}, new double[]{3,3}); // id 2 (intersects r1)
         Region r3 = new Region(new double[]{4,4}, new double[]{5,5}); // id 3 (disjoint)
@@ -266,7 +265,7 @@ public class RTreeRefactorTest {
 
     @Test
     void testContainmentQuery() {
-        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
         Region r1 = new Region(new double[]{1,1}, new double[]{2,2}); // id 1 (contained)
         Region r2 = new Region(new double[]{0,0}, new double[]{3,3}); // id 2 (contains queryRegion)
         Region r3 = new Region(new double[]{5,5}, new double[]{6,6}); // id 3 (disjoint)
@@ -285,7 +284,7 @@ public class RTreeRefactorTest {
 
     @Test
     void testNearestNeighborQuery() {
-        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
 
         // Points as degenerate regions
 //        rtree.insertData(null, new Region(new double[]{1,1}, new double[]{1,1}), 1); // id 1
@@ -381,7 +380,7 @@ public class RTreeRefactorTest {
 
     @Test
     void testSelfJoinIntersection() {
-        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
 
         // Create overlapping and non-overlapping regions with more edge cases
         Region r1 = new Region(new double[]{0,0}, new double[]{2,2});      // id 1 (overlaps with r2, r3)
@@ -507,7 +506,7 @@ public class RTreeRefactorTest {
 
     @Test
     void testSelfJoinMinDistance() {
-        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
 
         // Create non-overlapping regions with varying distances between them
         Region r1 = new Region(new double[]{0,0}, new double[]{1,1});     // id 1
@@ -649,51 +648,51 @@ public class RTreeRefactorTest {
     }
 
 
-//    @Test
-//    void testBulkLoadSTR() {
-//        // RTree instance
-//        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
-//
-//        // Data to be loaded
-//        Region r1 = new Region(new double[]{0,0}, new double[]{1,1});
-//        Region r2 = new Region(new double[]{2,2}, new double[]{3,3});
-//        Region r3 = new Region(new double[]{0.5,0.5}, new double[]{1.5,1.5});
-//        Region r4 = new Region(new double[]{4,0}, new double[]{5,1});
-//        Region r5 = new Region(new double[]{0,4}, new double[]{1,5});
-//        int id1 = 1, id2 = 2, id3 = 3, id4 = 4, id5 = 5;
-//        int numberOfEntries = 5;
-//
-//        // Store pseudo nodes for bulk loading
-//        // The NodeData argument (first parameter) can be null if not specifically used.
-//        rtree.storePseudoNodes(null, r1, id1);
-//        rtree.storePseudoNodes(null, r2, id2);
-//        rtree.storePseudoNodes(null, r3, id3);
-//        rtree.storePseudoNodes(null, r4, id4);
-//        rtree.storePseudoNodes(null, r5, id5);
-//
-//        // Perform bulk load
-//        rtree.bulkLoadRTree(RefactoredRTree.BulkLoadMethod.BLM_STR);
-//
-//        assertTrue(rtree.isIndexValid(), "RTree should be valid after bulk loading.");
-//        assertEquals(numberOfEntries, rtree.getStatistics().getNumberOfData(), "Data count should match entries after bulk load.");
-//        assertTrue(rtree.getStatistics().getTreeHeight() >= 0, "Tree height should be non-negative.");
-//
-//        // Verify with a query
-//        TestVisitor visitor = new TestVisitor();
-//        Region queryRegion = new Region(new double[]{0,0}, new double[]{1,1}); // Should intersect r1 (id1) and r3 (id3)
-//        rtree.intersectionQuery(queryRegion, visitor);
-//        Collections.sort(visitor.visitedDataIds);
-//
-//        List<Integer> expectedIds = Arrays.asList(id1, id3);
-//        Collections.sort(expectedIds);
-//
-//        assertEquals(expectedIds.size(), visitor.visitedDataIds.size(), "Intersection query should find " + expectedIds.size() + " items.");
-//        assertTrue(visitor.visitedDataIds.containsAll(expectedIds), "Intersection query should find items with IDs 1 and 3.");
-//    }
+    @Test
+    void testBulkLoadSTR() {
+        // RTree instance
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
+
+        // Data to be loaded
+        Region r1 = new Region(new double[]{0,0}, new double[]{1,1});
+        Region r2 = new Region(new double[]{2,2}, new double[]{3,3});
+        Region r3 = new Region(new double[]{0.5,0.5}, new double[]{1.5,1.5});
+        Region r4 = new Region(new double[]{4,0}, new double[]{5,1});
+        Region r5 = new Region(new double[]{0,4}, new double[]{1,5});
+        int id1 = 1, id2 = 2, id3 = 3, id4 = 4, id5 = 5;
+        int numberOfEntries = 5;
+
+        // Store pseudo nodes for bulk loading
+        // The NodeData argument (first parameter) can be null if not specifically used.
+        rtree.storePseudoNodes(id1, r1);
+        rtree.storePseudoNodes(id2, r2);
+        rtree.storePseudoNodes(id3, r3);
+        rtree.storePseudoNodes(id4, r4);
+        rtree.storePseudoNodes(id5, r5);
+
+        // Perform bulk load
+        rtree.bulkLoadRTree(BulkLoadMethod.STR);
+
+        assertTrue(rtree.isIndexValid(), "RTree should be valid after bulk loading.");
+        assertEquals(numberOfEntries, rtree.getStatistics().getNumberOfData(), "Data count should match entries after bulk load.");
+        assertTrue(rtree.getStatistics().getTreeHeight() >= 0, "Tree height should be non-negative.");
+
+        // Verify with a query
+        TestVisitor visitor = new TestVisitor();
+        Region queryRegion = new Region(new double[]{0,0}, new double[]{1,1}); // Should intersect r1 (id1) and r3 (id3)
+        rtree.intersectionQuery(queryRegion, visitor);
+        Collections.sort(visitor.visitedDataIds);
+
+        List<Integer> expectedIds = Arrays.asList(id1, id3);
+        Collections.sort(expectedIds);
+
+        assertEquals(expectedIds.size(), visitor.visitedDataIds.size(), "Intersection query should find " + expectedIds.size() + " items.");
+        assertTrue(visitor.visitedDataIds.containsAll(expectedIds), "Intersection query should find items with IDs 1 and 3.");
+    }
 
     @Test
     void testGetRoot() {
-        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
         //assertNull(rtree.getRoot(), "Root should be null for an empty tree if getRoot can return null, or check identifier.");
         // Or, if getRoot always returns a node and uses a special root ID for empty:
         assertEquals(rtree.getRootIdentifier(), rtree.getRoot().getIdentifier());
@@ -710,7 +709,7 @@ public class RTreeRefactorTest {
 
     @Test
     void testDeleteExistingData() {
-        RefactoredRTree rtree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
+        RTree rtree = new RTree(propertySet, storageManager, dummyParameters);
         Region r1 = new Region(new double[]{0,0}, new double[]{1,1});
         Region r2 = new Region(new double[]{2,2}, new double[]{3,3});
         Region r3 = new Region(new double[]{4,4}, new double[]{5,5});
@@ -749,323 +748,4 @@ public class RTreeRefactorTest {
         assertTrue(visitor.visitedDataIds.containsAll(Arrays.asList(1, 3)), "Remaining items should be 1 and 3.");
     }
 
-
-
-    // Add more tests for edge cases, different R-tree variants (Linear, Quadratic if supported by your RTree constructor),
-    // different dimensionalities, empty tree queries, etc.
-    // Testing BaseRTree:
-    // The org.ual.spatialindex.rtree.RTree class extends or utilizes a base R-tree class (e.g., BaseRTree).
-    // Most of the functionality of such a base class (like node management, dimension handling,
-    // capacity properties) is exercised through the public API of the concrete RTree implementation.
-    // Therefore, these tests for RTree also serve as indirect tests for BaseRTree.
-    // If BaseRTree has specific public, non-abstract methods not covered here,
-    // they might warrant separate tests or tests via a more direct (if possible) instantiation.
-
-
-    @Test
-    void testComparisonBetweenOldAndRefactoredRTree() {
-        // Create both RTree instances with identical configurations
-        RTree originalRTree = new RTree(propertySet, storageManager, dummyParameters);
-        RefactoredRTree refactoredRTree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
-
-        // Test data for insertion
-        List<TestDataEntry> testData = Arrays.asList(
-                new TestDataEntry(new Region(new double[]{0,0}, new double[]{2,2}), 1),
-                new TestDataEntry(new Region(new double[]{1,1}, new double[]{3,3}), 2),
-                new TestDataEntry(new Region(new double[]{4,4}, new double[]{5,5}), 3),
-                new TestDataEntry(new Region(new double[]{1.5,1.5}, new double[]{2.5,2.5}), 4),
-                new TestDataEntry(new Region(new double[]{6,6}, new double[]{7,7}), 5)
-        );
-
-        // Insert identical data into both trees
-        for (TestDataEntry entry : testData) {
-            originalRTree.insertData(null, entry.region, entry.id);
-            refactoredRTree.insertData(entry.id, entry.region);
-        }
-
-        // Compare basic statistics
-        compareStatistics(originalRTree, refactoredRTree);
-
-        // Compare tree structure
-        compareTreeStructure(originalRTree, refactoredRTree);
-
-        // Compare query results
-        compareQueryResults(originalRTree, refactoredRTree, testData);
-
-        // Test deletion consistency
-        compareDeletionBehavior(originalRTree, refactoredRTree);
-    }
-
-    private void compareStatistics(RTree original, RefactoredRTree refactored) {
-        assertEquals(original.getStatistics().getNumberOfData(),
-                refactored.getStatistics().getNumberOfData(),
-                "Data count should be identical");
-
-        // Note: Bulk loaded and sequentially built trees may have different structures
-        // so we only compare data counts, not tree structure statistics
-        assertEquals(original.getStatistics().getNumberOfData(),
-                refactored.getStatistics().getNumberOfData(),
-                "Data count should be identical after bulk loading vs sequential insertion");
-
-        assertEquals(original.getStatistics().getTreeHeight(),
-                refactored.getStatistics().getTreeHeight(),
-                "Tree height should be identical");
-
-        assertEquals(original.getStatistics().getNumberOfNodes(),
-                refactored.getStatistics().getNumberOfNodes(),
-                "Total node count should be identical");
-
-        // Compare nodes at each level
-        for (int level = 0; level < original.getStatistics().getTreeHeight(); level++) {
-            assertEquals(original.getStatistics().getNumberOfNodesInLevel(level),
-                    refactored.getStatistics().getNumberOfNodesInLevel(level),
-                    "Node count at level " + level + " should be identical");
-        }
-    }
-
-    private void compareTreeStructure(RTree original, RefactoredRTree refactored) {
-        // Compare root nodes
-        INode originalRoot = original.getRoot();
-        INode refactoredRoot = refactored.getRoot();
-
-        assertEquals(originalRoot.isLeaf(), refactoredRoot.isLeaf(),
-                "Root node types should be identical");
-
-        // Use getChildrenCount() method from INode interface instead of casting
-        assertEquals(((BaseNode)originalRoot).getChildrenCount(),
-                ((Node)refactoredRoot).getNodeEntriesSize(),
-                "Root node child count should be identical");
-
-        // Compare MBRs of root nodes
-        Region originalRootMBR = originalRoot.getMBR();
-        Region refactoredRootMBR = refactoredRoot.getMBR();
-
-        assertTrue(regionsEqual(originalRootMBR, refactoredRootMBR),
-                "Root node MBRs should be identical");
-
-        // If not leaf, recursively compare structure
-        if (!originalRoot.isLeaf()) {
-            compareNodeStructureRecursively(originalRoot, refactoredRoot);
-        }
-    }
-
-    private void compareNodeStructureRecursively(INode originalNode, INode refactoredNode) {
-        assertEquals(originalNode.isLeaf(), refactoredNode.isLeaf(),
-                "Node types should match at all levels");
-
-        assertEquals(((BaseNode)originalNode).getChildrenCount(),
-                ((BaseNode)refactoredNode).getChildrenCount(),
-                "Child counts should match at all levels");
-
-        // Compare MBRs
-        assertTrue(regionsEqual(originalNode.getMBR(), refactoredNode.getMBR()),
-                "Node MBRs should be identical");
-
-        if (!originalNode.isLeaf()) {
-            // For internal nodes, compare child nodes
-            for (int i = 0; i < ((BaseNode)originalNode).getChildrenCount(); i++) {
-                int originalChildId = ((BaseNode)originalNode).getChildIdentifier(i);
-                int refactoredChildId = ((BaseNode)refactoredNode).getChildIdentifier(i);
-
-                // Read child nodes and compare recursively
-                // Note: This assumes you have access to readNode method or similar
-                // You might need to adjust based on your actual API
-            }
-        }
-    }
-
-    private void compareQueryResults(RTree original, RefactoredRTree refactored, List<TestDataEntry> testData) {
-        // Test point location queries
-        Point[] testPoints = {
-                new Point(new double[]{0.5, 0.5}),
-                new Point(new double[]{1.5, 1.5}),
-                new Point(new double[]{4.5, 4.5}),
-                new Point(new double[]{10, 10}) // Outside all regions
-        };
-
-        for (Point point : testPoints) {
-            TestVisitor originalVisitor = new TestVisitor();
-            TestVisitor refactoredVisitor = new TestVisitor();
-
-            original.pointLocationQuery(point, originalVisitor);
-            refactored.pointLocationQuery(point, refactoredVisitor);
-
-            Collections.sort(originalVisitor.visitedDataIds);
-            Collections.sort(refactoredVisitor.visitedDataIds);
-
-            assertEquals(originalVisitor.visitedDataIds, refactoredVisitor.visitedDataIds,
-                    "Point location query results should be identical for point " + Arrays.toString(point.coords));
-        }
-
-        // Test intersection queries
-        Region[] testRegions = {
-                new Region(new double[]{0,0}, new double[]{1,1}),
-                new Region(new double[]{2,2}, new double[]{4,4}),
-                new Region(new double[]{0,0}, new double[]{5,5}), // Encompasses multiple regions
-                new Region(new double[]{10,10}, new double[]{11,11}) // Outside all regions
-        };
-
-        for (Region region : testRegions) {
-            TestVisitor originalVisitor = new TestVisitor();
-            TestVisitor refactoredVisitor = new TestVisitor();
-
-            original.intersectionQuery(region, originalVisitor);
-            refactored.intersectionQuery(region, refactoredVisitor);
-
-            Collections.sort(originalVisitor.visitedDataIds);
-            Collections.sort(refactoredVisitor.visitedDataIds);
-
-            assertEquals(originalVisitor.visitedDataIds, refactoredVisitor.visitedDataIds,
-                    "Intersection query results should be identical for region " + regionToString(region));
-        }
-
-        // Test containment queries
-        for (Region region : testRegions) {
-            TestVisitor originalVisitor = new TestVisitor();
-            TestVisitor refactoredVisitor = new TestVisitor();
-
-            original.containmentQuery(region, originalVisitor);
-            refactored.containmentQuery(region, refactoredVisitor);
-
-            Collections.sort(originalVisitor.visitedDataIds);
-            Collections.sort(refactoredVisitor.visitedDataIds);
-
-            assertEquals(originalVisitor.visitedDataIds, refactoredVisitor.visitedDataIds,
-                    "Containment query results should be identical for region " + regionToString(region));
-        }
-
-        // Test nearest neighbor queries
-        Point queryPoint = new Point(new double[]{0, 0});
-        for (int k = 1; k <= Math.min(3, testData.size()); k++) {
-            TestVisitor originalVisitor = new TestVisitor();
-            TestVisitor refactoredVisitor = new TestVisitor();
-
-            original.nearestNeighborQuery(k, queryPoint, originalVisitor);
-            refactored.nearestNeighborQuery(k, queryPoint, refactoredVisitor);
-
-            assertEquals(originalVisitor.visitedDataIds.size(), refactoredVisitor.visitedDataIds.size(),
-                    "Nearest neighbor query should return same number of results for k=" + k);
-
-            // For nearest neighbor, order matters, so don't sort
-            assertEquals(originalVisitor.visitedDataIds, refactoredVisitor.visitedDataIds,
-                    "Nearest neighbor query results should be identical for k=" + k);
-        }
-    }
-
-    private void compareDeletionBehavior(RTree original, RefactoredRTree refactored) {
-        // Test deletion of existing item
-        Region regionToDelete = new Region(new double[]{1,1}, new double[]{3,3});
-        int idToDelete = 2;
-
-        boolean originalDeleted = original.deleteData(regionToDelete, idToDelete);
-        boolean refactoredDeleted = refactored.deleteData(idToDelete, regionToDelete);
-
-        assertEquals(originalDeleted, refactoredDeleted,
-                "Deletion return values should be identical");
-
-        // Verify tree statistics after deletion
-        assertEquals(original.getStatistics().getNumberOfData(),
-                refactored.getStatistics().getNumberOfData(),
-                "Data count should be identical after deletion");
-
-        // Test deletion of non-existing item
-        Region nonExistentRegion = new Region(new double[]{10,10}, new double[]{11,11});
-        int nonExistentId = 999;
-
-        boolean originalNotDeleted = original.deleteData(nonExistentRegion, nonExistentId);
-        boolean refactoredNotDeleted = refactored.deleteData(nonExistentId, nonExistentRegion);
-
-        assertEquals(originalNotDeleted, refactoredNotDeleted,
-                "Non-existent deletion return values should be identical");
-
-        // Verify query results are still identical after deletion
-        TestVisitor originalVisitor = new TestVisitor();
-        TestVisitor refactoredVisitor = new TestVisitor();
-
-        Region queryRegion = new Region(new double[]{0,0}, new double[]{5,5});
-        original.intersectionQuery(queryRegion, originalVisitor);
-        refactored.intersectionQuery(queryRegion, refactoredVisitor);
-
-        Collections.sort(originalVisitor.visitedDataIds);
-        Collections.sort(refactoredVisitor.visitedDataIds);
-
-        assertEquals(originalVisitor.visitedDataIds, refactoredVisitor.visitedDataIds,
-                "Query results should be identical after deletion");
-    }
-
-    // Helper methods
-    private boolean regionsEqual(Region r1, Region r2) {
-        if (r1 == null && r2 == null) return true;
-        if (r1 == null || r2 == null) return false;
-        if (r1.getDimension() != r2.getDimension()) return false;
-
-        for (int i = 0; i < r1.getDimension(); i++) {
-            if (Math.abs(r1.getLow(i) - r2.getLow(i)) > 1e-9 ||
-                    Math.abs(r1.getHigh(i) - r2.getHigh(i)) > 1e-9) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private String regionToString(Region region) {
-        if (region == null) return "null";
-        StringBuilder sb = new StringBuilder("Region[");
-        for (int i = 0; i < region.getDimension(); i++) {
-            if (i > 0) sb.append(", ");
-            sb.append("(").append(region.getLow(i)).append(",").append(region.getHigh(i)).append(")");
-        }
-        sb.append("]");
-        return sb.toString();
-    }
-
-    // Helper class for test data
-    private static class TestDataEntry {
-        final Region region;
-        final int id;
-
-        TestDataEntry(Region region, int id) {
-            this.region = region;
-            this.id = id;
-        }
-    }
-
-    @Test
-    void testBulkLoadingComparison() {
-        // Test bulk loading behavior if both implementations support it
-        RTree originalRTree = new RTree(propertySet, storageManager, dummyParameters);
-        RefactoredRTree refactoredRTree = new RefactoredRTree(propertySet, storageManager, dummyParameters);
-
-        // Prepare bulk data
-        List<TestDataEntry> bulkData = Arrays.asList(
-                new TestDataEntry(new Region(new double[]{0,0}, new double[]{1,1}), 1),
-                new TestDataEntry(new Region(new double[]{2,2}, new double[]{3,3}), 2),
-                new TestDataEntry(new Region(new double[]{4,4}, new double[]{5,5}), 3),
-                new TestDataEntry(new Region(new double[]{1,1}, new double[]{2,2}), 4),
-                new TestDataEntry(new Region(new double[]{3,3}, new double[]{4,4}), 5)
-        );
-
-        // Store pseudo nodes in both trees (if original supports it)
-        for (TestDataEntry entry : bulkData) {
-            // originalRTree.storePseudoNodes(null, entry.region, entry.id); // If available
-            refactoredRTree.storePseudoNodes(entry.id, entry.region);
-        }
-
-        // Perform bulk loading on refactored tree
-        refactoredRTree.bulkLoadRTree(RefactoredRTree.BulkLoadMethod.BLM_STR);
-
-        // Insert data sequentially into original tree for comparison
-        for (TestDataEntry entry : bulkData) {
-            originalRTree.storePseudoNodes(null, entry.region, entry.id);
-        }
-
-        // Perform bulk loading on original tree if it supports it
-        originalRTree.bulkLoadRTree(RTree.BulkLoadMethod.BLM_STR);
-
-        // Compare final tree statistics and structure
-        compareStatistics(originalRTree, refactoredRTree);
-
-        // Compare query results to ensure bulk loading produces correct tree
-        compareQueryResults(originalRTree, refactoredRTree, bulkData);
-    }
 }

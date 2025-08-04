@@ -21,7 +21,7 @@ import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.spatialindex.storage.HashMapDocumentStore;
 import org.ual.spatialindex.storagemanager.NodeStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
-import org.ual.spatiotextualindex.cdirtree.RefactorCDIRTree;
+import org.ual.spatiotextualindex.cdirtree.CDIRTree;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class CDIRTreeRefactorTest {
     private static final Logger log = LogManager.getLogger(CDIRTreeRefactorTest.class);
-    private RefactorCDIRTree tree;
+    private CDIRTree tree;
     private NodeStorageManager storageManager;
     private PropertySet propertySet;
     private DatasetParameters datasetParameters;
@@ -100,7 +100,7 @@ public class CDIRTreeRefactorTest {
 
         // 2. Initialize DIRTree instance
         // The DIRTree constructor might use datasetParameters to configure itself.
-        tree = new RefactorCDIRTree(propertySet, storageManager, weightStore, datasetParameters);
+        tree = new CDIRTree(propertySet, storageManager, weightStore, datasetParameters);
 
         HashSet<Integer> documentIds;
         for (Map.Entry<Integer, IShape> entry : sampleSpatialObjects.entrySet()) {

@@ -6,6 +6,7 @@ import org.ual.algorithm.aggregator.IAggregator;
 import org.ual.document.WeightCompute;
 import org.ual.documentindex.ArrayListInvertedFileIndex;
 import org.ual.documentindex.HashMapInvertedFileIndex;
+import org.ual.documentindex.SimilarityType;
 import org.ual.query.Query;
 import org.ual.querytype.AggregateSKNNQuery;
 import org.ual.querytype.SKJoinQuery;
@@ -17,14 +18,12 @@ import org.ual.spatialindex.rtreebase.Node;
 import org.ual.spatialindex.spatialindex.*;
 import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.spatialindex.storage.HashMapDocumentStore;
-// Remove AbstractDocumentStore if not directly used in this revised setup
-// import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.spatialindex.storagemanager.NodeStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
 import org.ual.spatialindex.parameters.DatasetParameters;
 import org.ual.spatiotextualindex.irtree.IRTree;
-import org.ual.spatiotextualindex.irtree.RefactorIRTree;
-import org.ual.spatiotextualindex.irtreebase.AbstractIRTree;
+import org.ual.spatiotextualindex.irtreebase.JoinStrategy;
+import org.ual.spatiotextualindex.irtreebase.ThresholdPolicy;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -35,10 +34,8 @@ import static org.junit.jupiter.api.Assertions.*;
 // (e.g., as static nested classes, or in the same package/file for testing)
 
 public class IRTreeRefactorTest {
-    private RefactorIRTree tree;
-    private IRTree oldIRTree;
+    private IRTree tree;
     private NodeStorageManager storageManager;
-    private NodeStorageManager oldStorageManager; // For the old IRTree
     private PropertySet propertySet;
     private DatasetParameters datasetParameters;
     private HashMapInvertedFileIndex documentIndex;
@@ -57,7 +54,6 @@ public class IRTreeRefactorTest {
     void setUp() {
         // 1. Initialize storage manager and properties
         storageManager = new NodeStorageManager(); // Using an in-memory or test-configured storage manager
-        oldStorageManager = new NodeStorageManager(); // For the old IRTree
         propertySet = new PropertySet();
         propertySet.setProperty("Dimension", 2);
         propertySet.setProperty("IndexCapacity", 6);
@@ -69,8 +65,7 @@ public class IRTreeRefactorTest {
 
         // 2. Initialize IRTree instance
         // The IRTree constructor might use datasetParameters to configure itself.
-        tree = new RefactorIRTree(propertySet, storageManager, datasetParameters);
-        oldIRTree = new IRTree(propertySet, oldStorageManager, datasetParameters);
+        tree = new IRTree(propertySet, storageManager, datasetParameters);
 
         // 3. Define sample spatial and textual data
         queryPointInRegion = new Point(new double[]{10.0, 20.0});
@@ -99,22 +94,18 @@ public class IRTreeRefactorTest {
 
         for (Map.Entry<Integer, IShape> entry : sampleSpatialObjects.entrySet()) {
             tree.insertData(entry.getKey(), entry.getValue());
-            oldIRTree.insertData(null, entry.getValue(),entry.getKey());
         }
 
         weightStore = new HashMapDocumentStore();
         double smoothingFactor = 0.0;//0.5;
-        //WeightCompute.ComputeTermWeights(sampleTextualObjects, weightStore, smoothingFactor);
         WeightCompute.ComputeTF_IDFWeights(sampleTextualObjects, weightStore, smoothingFactor);
 
         documentIndex = new HashMapInvertedFileIndex(0);
-        refactoredDocumentIndex = new HashMapInvertedFileIndex(0);
 
 
         // Assuming IRTree.createIRTree correctly utilizes the weightStore and documentIndex
         // for subsequent queries, or makes them available internally.
         tree.createIRTree(weightStore, documentIndex);
-        oldIRTree.createIRTree(weightStore, refactoredDocumentIndex);
 
     }
 
@@ -146,7 +137,7 @@ public class IRTreeRefactorTest {
     void testDifferentInvertedFileIndexImplementations() {
         // Test with a different inverted file index implementation: HashMapInvertedFileIndex
         HashMapInvertedFileIndex hashMapIndex = new HashMapInvertedFileIndex(0);
-        RefactorIRTree hashMapTree = new RefactorIRTree(propertySet, storageManager, datasetParameters);
+        IRTree hashMapTree = new IRTree(propertySet, storageManager, datasetParameters);
 
         // Insert the same spatial objects as in the main tree
         for (Map.Entry<Integer, IShape> entry : sampleSpatialObjects.entrySet()) {
@@ -164,7 +155,7 @@ public class IRTreeRefactorTest {
         // Assuming ArrayListInvertedFileIndex is an alternative implementation available
         // Assuming ArrayListInvertedFileIndex is an alternative implementation available
         ArrayListInvertedFileIndex arrayListIndex = new ArrayListInvertedFileIndex(0);
-        RefactorIRTree arrayListTree = new RefactorIRTree(propertySet, storageManager, datasetParameters);
+        IRTree arrayListTree = new IRTree(propertySet, storageManager, datasetParameters);
 
         // Insert the same spatial objects
         for (Map.Entry<Integer, IShape> entry : sampleSpatialObjects.entrySet()) {
@@ -460,8 +451,9 @@ public class IRTreeRefactorTest {
         SKJoinQuery joinQuery = new SKJoinQuery(1, 1.0, queryLocation, keywords, keywordWeights);
         float maxDistance = 30.0f; // Maximum spatial distance between object pairs
         float textualThreshold = 0.1f; // Minimum textual similarity threshold for keyword matching
-        AbstractIRTree.ThresholdAdjustment thresholdAdjustment = AbstractIRTree.ThresholdAdjustment.COMBINED_COST;
-        AbstractIRTree.JoinStrategy joinStrategy = AbstractIRTree.JoinStrategy.NONE;
+        ThresholdPolicy thresholdPolicy = ThresholdPolicy.COMBINED_COST;
+        JoinStrategy joinStrategy = JoinStrategy.DEFAULT;
+        SimilarityType similarityType = SimilarityType.WEIGHTED_JACCARD;
 
         System.out.println(tree.printTreeStructure()); // Print the tree structure for debugging
         Node node = tree.readNode(1);
@@ -474,7 +466,7 @@ public class IRTreeRefactorTest {
         }
 
         // Execute the self-join query
-        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
 
         // Print all pairs for debugging
         System.out.println("Total pairs found: " + results.size());
@@ -547,13 +539,13 @@ public class IRTreeRefactorTest {
         // Alpha=0.8 means spatial proximity is more important in combined score
         tree.setAlphaDistribution(0.8f);
         SKJoinQuery spatialFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryBestFirst(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryBestFirst(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(spatialResults.isEmpty(), "Spatial-focused query should return results");
 
         // Alpha=0.2 means textual relevance is more important in combined score
         tree.setAlphaDistribution(0.2f);
         SKJoinQuery textualFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryBestFirst(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryBestFirst(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(textualResults.isEmpty(), "Textual-focused query should return results");
 
         // Reset alpha back to default for remaining tests
@@ -561,7 +553,7 @@ public class IRTreeRefactorTest {
 
         // Test with smaller distance threshold
         float smallerDistance = 10.0f;
-        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(limitedResults);
         assertTrue(limitedResults.size() < results.size(),
                 "Smaller distance threshold should return fewer results");
@@ -571,13 +563,13 @@ public class IRTreeRefactorTest {
         ArrayList<Double> rareKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
         SKJoinQuery rareQuery = new SKJoinQuery(2, 0.5, queryLocation, rareKeywords, rareKeywordWeights);
 
-        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryBestFirst(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryBestFirst(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(rareResults.isEmpty() || rareResults.size() < results.size(),
                 "Query with rare keywords should return fewer results");
 
         // Test edge case: very large distance
         float veryLargeDistance = 1000.0f;
-        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(allPairsResults);
         assertTrue(allPairsResults.size() >= results.size(),
                 "Very large distance should return at least as many results as standard distance");
@@ -587,7 +579,7 @@ public class IRTreeRefactorTest {
         ArrayList<Double> emptyWeights = new ArrayList<>();
         SKJoinQuery emptyQuery = new SKJoinQuery(3, 0.5, queryLocation, emptyKeywords, emptyWeights);
 
-        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryBestFirst(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryBestFirst(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(emptyResults.isEmpty(),
                 "Query with empty keyword list should return no results");
     }
@@ -604,8 +596,9 @@ public class IRTreeRefactorTest {
         SKJoinQuery joinQuery = new SKJoinQuery(1, 1.0, queryLocation, keywords, keywordWeights);
         float maxDistance = 30.0f; // Maximum spatial distance between object pairs
         float textualThreshold = 0.1f; // Minimum textual similarity threshold for keyword matching
-        AbstractIRTree.ThresholdAdjustment thresholdAdjustment = AbstractIRTree.ThresholdAdjustment.STRICT;
-        AbstractIRTree.JoinStrategy joinStrategy = AbstractIRTree.JoinStrategy.NONE;
+        ThresholdPolicy thresholdPolicy = ThresholdPolicy.STRICT;
+        JoinStrategy joinStrategy = JoinStrategy.DEFAULT;
+        SimilarityType similarityType = SimilarityType.WEIGHTED_JACCARD;
 
         System.out.println(tree.printTreeStructure()); // Print the tree structure for debugging
         Node node = tree.readNode(1);
@@ -618,7 +611,7 @@ public class IRTreeRefactorTest {
         }
 
         // Execute the self-join query
-        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
 
         // Print all pairs for debugging
         System.out.println("Total pairs found: " + results.size());
@@ -691,13 +684,13 @@ public class IRTreeRefactorTest {
         // Alpha=0.8 means spatial proximity is more important in combined score
         tree.setAlphaDistribution(0.8f);
         SKJoinQuery spatialFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryBestFirst(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryBestFirst(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(spatialResults.isEmpty(), "Spatial-focused query should return results");
 
         // Alpha=0.2 means textual relevance is more important in combined score
         tree.setAlphaDistribution(0.2f);
         SKJoinQuery textualFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryBestFirst(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryBestFirst(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(textualResults.isEmpty(), "Textual-focused query should return results");
 
         // Reset alpha back to default for remaining tests
@@ -705,7 +698,7 @@ public class IRTreeRefactorTest {
 
         // Test with smaller distance threshold
         float smallerDistance = 10.0f;
-        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(limitedResults);
         assertTrue(limitedResults.size() < results.size(),
                 "Smaller distance threshold should return fewer results");
@@ -715,13 +708,13 @@ public class IRTreeRefactorTest {
         ArrayList<Double> rareKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
         SKJoinQuery rareQuery = new SKJoinQuery(2, 0.5, queryLocation, rareKeywords, rareKeywordWeights);
 
-        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryBestFirst(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryBestFirst(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(rareResults.isEmpty() || rareResults.size() < results.size(),
                 "Query with rare keywords should return fewer results");
 
         // Test edge case: very large distance
         float veryLargeDistance = 1000.0f;
-        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(allPairsResults);
         assertTrue(allPairsResults.size() >= results.size(),
                 "Very large distance should return at least as many results as standard distance");
@@ -731,7 +724,7 @@ public class IRTreeRefactorTest {
         ArrayList<Double> emptyWeights = new ArrayList<>();
         SKJoinQuery emptyQuery = new SKJoinQuery(3, 0.5, queryLocation, emptyKeywords, emptyWeights);
 
-        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryBestFirst(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryBestFirst(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(emptyResults.isEmpty(),
                 "Query with empty keyword list should return no results");
     }
@@ -751,8 +744,9 @@ public class IRTreeRefactorTest {
         SKJoinQuery joinQuery = new SKJoinQuery(1, 1.0, queryLocation, keywords, keywordWeights);
         float maxDistance = 30.0f; // Maximum spatial distance between object pairs
         float textualThreshold = 0.1f; // Minimum textual similarity threshold for keyword matching
-        AbstractIRTree.ThresholdAdjustment thresholdAdjustment = AbstractIRTree.ThresholdAdjustment.COMBINED_COST;
-        AbstractIRTree.JoinStrategy joinStrategy = AbstractIRTree.JoinStrategy.NONE;
+        ThresholdPolicy thresholdPolicy = ThresholdPolicy.COMBINED_COST;
+        JoinStrategy joinStrategy = JoinStrategy.DEFAULT;
+        SimilarityType similarityType = SimilarityType.WEIGHTED_JACCARD;
 
         System.out.println(tree.printTreeStructure()); // Print the tree structure for debugging
         Node node = tree.readNode(1);
@@ -779,7 +773,7 @@ public class IRTreeRefactorTest {
         }
 
         // Execute the self-join query
-        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
 
         // Print all pairs for debugging
         System.out.println("Total pairs found: " + results.size());
@@ -851,13 +845,13 @@ public class IRTreeRefactorTest {
         // Alpha=0.8 means spatial proximity is more important in combined score
         tree.setAlphaDistribution(0.8f);
         SKJoinQuery spatialFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryRecursive(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryRecursive(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(spatialResults.isEmpty(), "Spatial-focused query should return results");
 
         // Alpha=0.2 means textual relevance is more important in combined score
         tree.setAlphaDistribution(0.2f);
         SKJoinQuery textualFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryRecursive(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryRecursive(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(textualResults.isEmpty(), "Textual-focused query should return results");
 
         // Reset alpha back to default for remaining tests
@@ -865,7 +859,7 @@ public class IRTreeRefactorTest {
 
         // Test with smaller distance threshold
         float smallerDistance = 10.0f;
-        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(limitedResults);
         assertTrue(limitedResults.size() < results.size(),
                 "Smaller distance threshold should return fewer results");
@@ -875,13 +869,13 @@ public class IRTreeRefactorTest {
         ArrayList<Double> rareKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
         SKJoinQuery rareQuery = new SKJoinQuery(2, 0.5, queryLocation, rareKeywords, rareKeywordWeights);
 
-        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryRecursive(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryRecursive(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(rareResults.isEmpty() || rareResults.size() < results.size(),
                 "Query with rare keywords should return fewer results");
 
         // Test edge case: very large distance
         float veryLargeDistance = 1000.0f;
-        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(allPairsResults);
         assertTrue(allPairsResults.size() >= results.size(),
                 "Very large distance should return at least as many results as standard distance");
@@ -891,7 +885,7 @@ public class IRTreeRefactorTest {
         ArrayList<Double> emptyWeights = new ArrayList<>();
         SKJoinQuery emptyQuery = new SKJoinQuery(3, 0.5, queryLocation, emptyKeywords, emptyWeights);
 
-        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryRecursive(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryRecursive(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(emptyResults.isEmpty(),
                 "Query with empty keyword list should return no results");
     }
@@ -910,8 +904,9 @@ public class IRTreeRefactorTest {
         SKJoinQuery joinQuery = new SKJoinQuery(1, 1.0, queryLocation, keywords, keywordWeights);
         float maxDistance = 30.0f; // Maximum spatial distance between object pairs
         float textualThreshold = 0.1f; // Minimum textual similarity threshold for keyword matching
-        AbstractIRTree.ThresholdAdjustment thresholdAdjustment = AbstractIRTree.ThresholdAdjustment.STRICT;
-        AbstractIRTree.JoinStrategy joinStrategy = AbstractIRTree.JoinStrategy.NONE;
+        ThresholdPolicy thresholdPolicy = ThresholdPolicy.STRICT;
+        JoinStrategy joinStrategy = JoinStrategy.DEFAULT;
+        SimilarityType similarityType = SimilarityType.WEIGHTED_JACCARD;
 
         System.out.println(tree.printTreeStructure()); // Print the tree structure for debugging
         Node node = tree.readNode(1);
@@ -938,7 +933,7 @@ public class IRTreeRefactorTest {
         }
 
         // Execute the self-join query
-        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
 
         // Print all pairs for debugging
         System.out.println("Total pairs found: " + results.size());
@@ -1010,13 +1005,13 @@ public class IRTreeRefactorTest {
         // Alpha=0.8 means spatial proximity is more important in combined score
         tree.setAlphaDistribution(0.8f);
         SKJoinQuery spatialFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryRecursive(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryRecursive(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(spatialResults.isEmpty(), "Spatial-focused query should return results");
 
         // Alpha=0.2 means textual relevance is more important in combined score
         tree.setAlphaDistribution(0.2f);
         SKJoinQuery textualFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryRecursive(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryRecursive(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(textualResults.isEmpty(), "Textual-focused query should return results");
 
         // Reset alpha back to default for remaining tests
@@ -1024,7 +1019,7 @@ public class IRTreeRefactorTest {
 
         // Test with smaller distance threshold
         float smallerDistance = 10.0f;
-        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(limitedResults);
         assertTrue(limitedResults.size() < results.size(),
                 "Smaller distance threshold should return fewer results");
@@ -1034,13 +1029,13 @@ public class IRTreeRefactorTest {
         ArrayList<Double> rareKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
         SKJoinQuery rareQuery = new SKJoinQuery(2, 0.5, queryLocation, rareKeywords, rareKeywordWeights);
 
-        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryRecursive(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryRecursive(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(rareResults.isEmpty() || rareResults.size() < results.size(),
                 "Query with rare keywords should return fewer results");
 
         // Test edge case: very large distance
         float veryLargeDistance = 1000.0f;
-        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(allPairsResults);
         assertTrue(allPairsResults.size() >= results.size(),
                 "Very large distance should return at least as many results as standard distance");
@@ -1050,7 +1045,7 @@ public class IRTreeRefactorTest {
         ArrayList<Double> emptyWeights = new ArrayList<>();
         SKJoinQuery emptyQuery = new SKJoinQuery(3, 0.5, queryLocation, emptyKeywords, emptyWeights);
 
-        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryRecursive(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryRecursive(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(emptyResults.isEmpty(),
                 "Query with empty keyword list should return no results");
     }
@@ -1067,8 +1062,9 @@ public class IRTreeRefactorTest {
         SKJoinQuery joinQuery = new SKJoinQuery(1, 1.0, queryLocation, keywords, keywordWeights);
         float maxDistance = 30.0f; // Maximum spatial distance between object pairs
         float textualThreshold = 0.1f; // Minimum textual similarity threshold for keyword matching
-        AbstractIRTree.ThresholdAdjustment thresholdAdjustment = AbstractIRTree.ThresholdAdjustment.COMBINED_COST;
-        AbstractIRTree.JoinStrategy joinStrategy = AbstractIRTree.JoinStrategy.PLANE_SWEEP;
+        ThresholdPolicy thresholdPolicy = ThresholdPolicy.COMBINED_COST;
+        JoinStrategy joinStrategy = JoinStrategy.PLANE_SWEEP;
+        SimilarityType similarityType = SimilarityType.WEIGHTED_JACCARD;
 
         System.out.println(tree.printTreeStructure()); // Print the tree structure for debugging
         Node node = tree.readNode(1);
@@ -1090,7 +1086,7 @@ public class IRTreeRefactorTest {
         }
 
         // Execute the self-join query
-        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
 
         // Print all pairs for debugging
         System.out.println("Total pairs found: " + results.size());
@@ -1162,13 +1158,13 @@ public class IRTreeRefactorTest {
         // Alpha=0.8 means spatial proximity is more important in combined score
         tree.setAlphaDistribution(0.8f);
         SKJoinQuery spatialFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryRecursive(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryRecursive(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(spatialResults.isEmpty(), "Spatial-focused query should return results");
 
         // Alpha=0.2 means textual relevance is more important in combined score
         tree.setAlphaDistribution(0.2f);
         SKJoinQuery textualFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryRecursive(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryRecursive(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(textualResults.isEmpty(), "Textual-focused query should return results");
 
         // Reset alpha back to default for remaining tests
@@ -1176,7 +1172,7 @@ public class IRTreeRefactorTest {
 
         // Test with smaller distance threshold
         float smallerDistance = 10.0f;
-        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(limitedResults);
         assertTrue(limitedResults.size() < results.size(),
                 "Smaller distance threshold should return fewer results");
@@ -1186,13 +1182,13 @@ public class IRTreeRefactorTest {
         ArrayList<Double> rareKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
         SKJoinQuery rareQuery = new SKJoinQuery(2, 0.5, queryLocation, rareKeywords, rareKeywordWeights);
 
-        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryRecursive(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryRecursive(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(rareResults.isEmpty() || rareResults.size() < results.size(),
                 "Query with rare keywords should return fewer results");
 
         // Test edge case: very large distance
         float veryLargeDistance = 1000.0f;
-        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryRecursive(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(allPairsResults);
         assertTrue(allPairsResults.size() >= results.size(),
                 "Very large distance should return at least as many results as standard distance");
@@ -1202,7 +1198,7 @@ public class IRTreeRefactorTest {
         ArrayList<Double> emptyWeights = new ArrayList<>();
         SKJoinQuery emptyQuery = new SKJoinQuery(3, 0.5, queryLocation, emptyKeywords, emptyWeights);
 
-        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryRecursive(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryRecursive(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(emptyResults.isEmpty(),
                 "Query with empty keyword list should return no results");
     }
@@ -1219,8 +1215,9 @@ public class IRTreeRefactorTest {
         SKJoinQuery joinQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
         float maxDistance = 30.0f; // Maximum spatial distance between object pairs
         float textualThreshold = 0.1f; // Minimum textual similarity threshold for keyword matching
-        AbstractIRTree.ThresholdAdjustment thresholdAdjustment = AbstractIRTree.ThresholdAdjustment.STRICT;
-        AbstractIRTree.JoinStrategy joinStrategy = AbstractIRTree.JoinStrategy.PLANE_SWEEP;
+        ThresholdPolicy thresholdPolicy = ThresholdPolicy.STRICT;
+        JoinStrategy joinStrategy = JoinStrategy.PLANE_SWEEP;
+        SimilarityType similarityType = SimilarityType.WEIGHTED_JACCARD;
 
         System.out.println(tree.printTreeStructure()); // Print the tree structure for debugging
         Node node = tree.readNode(1);
@@ -1235,7 +1232,7 @@ public class IRTreeRefactorTest {
         }
 
         // Execute the self-join query
-        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
 
         // Print all pairs for debugging
         System.out.println("Total pairs found: " + results.size());
@@ -1320,12 +1317,12 @@ public class IRTreeRefactorTest {
         // Test with different alpha values
         tree.setAlphaDistribution(0.8f);
         SKJoinQuery spatialFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryBestFirst(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryBestFirst(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(spatialResults.isEmpty(), "Spatial-focused query should return results");
 
         tree.setAlphaDistribution(0.2f);
         SKJoinQuery textualFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryBestFirst(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryBestFirst(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(textualResults.isEmpty(), "Textual-focused query should return results");
 
         // Reset alpha back to default
@@ -1333,7 +1330,7 @@ public class IRTreeRefactorTest {
 
         // Test with smaller distance threshold
         float smallerDistance = 10.0f;
-        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(limitedResults);
         assertTrue(limitedResults.size() < results.size(),
                 "Smaller distance threshold should return fewer results");
@@ -1343,13 +1340,13 @@ public class IRTreeRefactorTest {
         ArrayList<Double> rareKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
         SKJoinQuery rareQuery = new SKJoinQuery(2, 0.5, queryLocation, rareKeywords, rareKeywordWeights);
 
-        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryBestFirst(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy) ;
+        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryBestFirst(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType) ;
         assertTrue(rareResults.isEmpty() || rareResults.size() < results.size(),
                 "Query with rare keywords should return fewer results");
 
         // Test edge case: very large distance
         float veryLargeDistance = 1000.0f;
-        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(allPairsResults);
         assertTrue(allPairsResults.size() >= results.size(),
                 "Very large distance should return at least as many results as standard distance");
@@ -1359,7 +1356,7 @@ public class IRTreeRefactorTest {
         ArrayList<Double> emptyWeights = new ArrayList<>();
         SKJoinQuery emptyQuery = new SKJoinQuery(3, 0.5, queryLocation, emptyKeywords, emptyWeights);
 
-        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryBestFirst(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryBestFirst(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(emptyResults.isEmpty(),
                 "Query with empty keyword list should return no results");
     }
@@ -1375,8 +1372,9 @@ public class IRTreeRefactorTest {
         SKJoinQuery joinQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
         float maxDistance = 30.0f; // Maximum spatial distance between object pairs
         float textualThreshold = 0.1f; // Minimum textual similarity threshold for keyword matching
-        AbstractIRTree.ThresholdAdjustment thresholdAdjustment = AbstractIRTree.ThresholdAdjustment.COMBINED_COST;
-        AbstractIRTree.JoinStrategy joinStrategy = AbstractIRTree.JoinStrategy.PLANE_SWEEP;
+        ThresholdPolicy thresholdPolicy = ThresholdPolicy.COMBINED_COST;
+        JoinStrategy joinStrategy = JoinStrategy.PLANE_SWEEP;
+        SimilarityType similarityType = SimilarityType.WEIGHTED_JACCARD;
 
         System.out.println(tree.printTreeStructure()); // Print the tree structure for debugging
         Node node = tree.readNode(1);
@@ -1391,7 +1389,7 @@ public class IRTreeRefactorTest {
         }
 
         // Execute the self-join query
-        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> results = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
 
         // Print all pairs for debugging
         System.out.println("Total pairs found: " + results.size());
@@ -1483,12 +1481,12 @@ public class IRTreeRefactorTest {
         // Test with different alpha values
         tree.setAlphaDistribution(0.8f);
         SKJoinQuery spatialFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryBestFirst(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> spatialResults = tree.selfJoinSKQueryBestFirst(documentIndex, spatialFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(spatialResults.isEmpty(), "Spatial-focused query should return results");
 
         tree.setAlphaDistribution(0.2f);
         SKJoinQuery textualFocusedQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryBestFirst(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> textualResults = tree.selfJoinSKQueryBestFirst(documentIndex, textualFocusedQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertFalse(textualResults.isEmpty(), "Textual-focused query should return results");
 
         // Reset alpha back to default
@@ -1496,7 +1494,7 @@ public class IRTreeRefactorTest {
 
         // Test with smaller distance threshold
         float smallerDistance = 10.0f;
-        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> limitedResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, smallerDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(limitedResults);
         assertTrue(limitedResults.size() < results.size(),
                 "Smaller distance threshold should return fewer results");
@@ -1506,13 +1504,13 @@ public class IRTreeRefactorTest {
         ArrayList<Double> rareKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
         SKJoinQuery rareQuery = new SKJoinQuery(2, 0.5, queryLocation, rareKeywords, rareKeywordWeights);
 
-        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryBestFirst(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> rareResults = tree.selfJoinSKQueryBestFirst(documentIndex, rareQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(rareResults.isEmpty() || rareResults.size() < results.size(),
                 "Query with rare keywords should return fewer results");
 
         // Test edge case: very large distance
         float veryLargeDistance = 1000.0f;
-        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> allPairsResults = tree.selfJoinSKQueryBestFirst(documentIndex, joinQuery, veryLargeDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertNotNull(allPairsResults);
         assertTrue(allPairsResults.size() >= results.size(),
                 "Very large distance should return at least as many results as standard distance");
@@ -1522,7 +1520,7 @@ public class IRTreeRefactorTest {
         ArrayList<Double> emptyWeights = new ArrayList<>();
         SKJoinQuery emptyQuery = new SKJoinQuery(3, 0.5, queryLocation, emptyKeywords, emptyWeights);
 
-        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryBestFirst(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
+        List<SKJoinQuery.Result> emptyResults = tree.selfJoinSKQueryBestFirst(documentIndex, emptyQuery, maxDistance, textualThreshold, thresholdPolicy, joinStrategy, similarityType);
         assertTrue(emptyResults.isEmpty(),
                 "Query with empty keyword list should return no results");
     }
@@ -1530,6 +1528,7 @@ public class IRTreeRefactorTest {
 
     @Test
     void testPairTextualRelevancy() {
+        SimilarityType similarityType = SimilarityType.WEIGHTED_JACCARD;
 
         // Print the term weigths
         for (int docId = 1; docId <= sampleTextualObjects.size(); docId++) {
@@ -1539,14 +1538,14 @@ public class IRTreeRefactorTest {
         // Test with a single keyword - using two different document sets
         ArrayList<Integer> keywords1 = new ArrayList<>(Collections.singletonList(101));
         ArrayList<Double> keywordWeights1 = new ArrayList<>(Collections.singletonList(1.0));
-        HashMap<Integer, Double> score1 = tree.calculatePairTextualRelevancy(1, tree.getRootIdentifier(), documentIndex, keywords1, keywordWeights1);
+        HashMap<Integer, Double> score1 = tree.calculatePairTextualRelevancy(1, tree.getRootIdentifier(), documentIndex, keywords1, keywordWeights1, similarityType);
         System.out.println("Single keyword score: " + score1);
         assertTrue(score1.values().stream().allMatch(v -> v >= 0 && v <= 1.0), "Textual relevancy score should be between 0 and 1");
 
         // Test with multiple keywords
         ArrayList<Integer> keywords2 = new ArrayList<>(Arrays.asList(101, 102));
         ArrayList<Double> keywordWeights2 = new ArrayList<>(Arrays.asList(1.0, 1.0));
-        HashMap<Integer, Double> score2 = tree.calculatePairTextualRelevancy(1, tree.getRootIdentifier(), documentIndex, keywords2, keywordWeights2);
+        HashMap<Integer, Double> score2 = tree.calculatePairTextualRelevancy(1, tree.getRootIdentifier(), documentIndex, keywords2, keywordWeights2, similarityType);
         System.out.println("Multiple keywords score: " + score2);
         assertTrue(score2.values().stream().allMatch(v -> v >= 0 && v <= 1.0), "Textual relevancy score should be between 0 and 1");
 
@@ -1554,285 +1553,29 @@ public class IRTreeRefactorTest {
         ArrayList<Integer> perfectMatchKeywords = new ArrayList<>(Arrays.asList(101, 102, 103));
         ArrayList<Double> perfectMatchWeights = new ArrayList<>(Arrays.asList(1.0, 1.0, 1.0));
         //System.out.println("Set Weights for perfect match: " + weightStore.read(1));
-        HashMap<Integer, Double> perfectMatchScore = tree.calculatePairTextualRelevancy(1, tree.getRootIdentifier(), documentIndex, perfectMatchKeywords, perfectMatchWeights);
+        HashMap<Integer, Double> perfectMatchScore = tree.calculatePairTextualRelevancy(1, tree.getRootIdentifier(), documentIndex, perfectMatchKeywords, perfectMatchWeights, similarityType);
         System.out.println("Perfect match score: " + perfectMatchScore);
         assertTrue(perfectMatchScore.values().stream().anyMatch(v -> Math.abs(v - 1.0) < 0.2), "Textual relevancy score for perfect match should be close to 1.0");
 
         // Test with no matching keywords
         ArrayList<Integer> keywords3 = new ArrayList<>(Collections.singletonList(999)); // Assuming 999 is not in sampleTextualObjects
         ArrayList<Double> keywordWeights3 = new ArrayList<>(Collections.singletonList(1.0));
-        HashMap<Integer, Double> score3 = tree.calculatePairTextualRelevancy(1, tree.getRootIdentifier(), documentIndex, keywords3, keywordWeights3);
+        HashMap<Integer, Double> score3 = tree.calculatePairTextualRelevancy(1, tree.getRootIdentifier(), documentIndex, keywords3, keywordWeights3, similarityType);
         assertTrue(score3.values().stream().allMatch(v -> v == 0.0), "Textual relevancy score for non-matching keywords should be 0");
         System.out.println("No matching keywords score: " + score3);
 
         // Test with empty keyword list
         ArrayList<Integer> emptyKeywords4 = new ArrayList<>();
         ArrayList<Double> emptyWeights4 = new ArrayList<>();
-        HashMap<Integer, Double> emptyScore = tree.calculatePairTextualRelevancy(1, tree.getRootIdentifier(), documentIndex, emptyKeywords4, emptyWeights4);
+        HashMap<Integer, Double> emptyScore = tree.calculatePairTextualRelevancy(1, tree.getRootIdentifier(), documentIndex, emptyKeywords4, emptyWeights4, similarityType);
         System.out.println("Empty keyword list score: " + emptyScore);
         assertTrue(emptyScore.values().stream().allMatch(v -> v == 0.0), "Textual relevancy score for empty keyword list should be 0");
-    }
-
-
-    @Test
-    void testComparisonBetweenOriginalAndRefactoredIRTree() {
-        // Compare basic statistics
-        compareIRTreeStatistics(tree, oldIRTree);
-
-        // Compare boolean range query results
-        compareBooleanRangeQueryResults(tree, oldIRTree);
-
-        // Compare boolean KNN query results
-        compareBooleanKNNQueryResults(tree, oldIRTree);
-
-        // Compare topK KNN query results
-        compareTopKKNNQueryResults(tree, oldIRTree);
-
-        // Compare self-join query results
-        compareSelfJoinQueryResults(tree, oldIRTree);
-
-        // Compare aggregate query results
-        compareAggregateQueryResults(tree, oldIRTree);
-    }
-
-    private void compareIRTreeStatistics(RefactorIRTree refactored, IRTree original) {
-        Statistics originalStats = (Statistics) original.getStatistics();
-        Statistics refactoredStats = (Statistics) refactored.getStatistics();
-
-        assertEquals(originalStats.getNumberOfData(), refactoredStats.getNumberOfData(),
-                    "Number of data objects should be identical");
-        assertEquals(originalStats.getNumberOfNodes(), refactoredStats.getNumberOfNodes(),
-                    "Number of nodes should be identical");
-        assertEquals(originalStats.getTreeHeight(), refactoredStats.getTreeHeight(),
-                    "Tree height should be identical");
-
-        // Compare nodes at each level
-        for (int level = 0; level < originalStats.getTreeHeight(); level++) {
-            assertEquals(originalStats.getNumberOfNodesInLevel(level),
-                        refactoredStats.getNumberOfNodesInLevel(level),
-                        "Number of nodes at level " + level + " should be identical");
-        }
-    }
-
-    private void compareBooleanRangeQueryResults(RefactorIRTree refactored, IRTree original) {
-        // Test multiple keyword scenarios
-        ArrayList<Integer>[] testKeywords = new ArrayList[]{
-            new ArrayList<>(Collections.singletonList(101)),
-            new ArrayList<>(Collections.singletonList(102)),
-            new ArrayList<>(Arrays.asList(101, 102)),
-            new ArrayList<>(Arrays.asList(102, 103))
-        };
-
-        float[] testRadii = {30.0f, 50.0f, 100.0f};
-
-        for (ArrayList<Integer> keywords : testKeywords) {
-            for (float radius : testRadii) {
-                SKNNQuery query = new SKNNQuery(1, queryPointInRegion, keywords);
-
-                List<SKNNQuery.Result> originalResults = original.booleanRangeQuery(documentIndex, query, radius);
-                List<SKNNQuery.Result> refactoredResults = refactored.booleanRangeQuery(refactoredDocumentIndex, query, radius);
-
-                assertEquals(originalResults.size(), refactoredResults.size(),
-                            "Boolean range query should return same number of results for keywords " + keywords + " and radius " + radius);
-
-                Set<Integer> originalIds = originalResults.stream().map(r -> r.id).collect(Collectors.toSet());
-                Set<Integer> refactoredIds = refactoredResults.stream().map(r -> r.id).collect(Collectors.toSet());
-
-                assertEquals(originalIds, refactoredIds,
-                            "Boolean range query should return same document IDs for keywords " + keywords + " and radius " + radius);
-            }
-        }
-    }
-
-    private void compareBooleanKNNQueryResults(RefactorIRTree refactored, IRTree original) {
-        ArrayList<Integer>[] testKeywords = new ArrayList[]{
-            new ArrayList<>(Collections.singletonList(101)),
-            new ArrayList<>(Collections.singletonList(102)),
-            new ArrayList<>(Arrays.asList(101, 103))
-        };
-
-        int[] kValues = {1, 2, 3};
-
-        for (ArrayList<Integer> keywords : testKeywords) {
-            for (int k : kValues) {
-                SKNNQuery query = new SKNNQuery(1, queryPointInRegion, keywords);
-
-                List<SKNNQuery.Result> originalResults = original.booleanKnnQuery(documentIndex, query, k);
-                List<SKNNQuery.Result> refactoredResults = refactored.booleanKnnQuery(refactoredDocumentIndex, query, k);
-
-                assertEquals(originalResults.size(), refactoredResults.size(),
-                            "Boolean KNN query should return same number of results for keywords " + keywords + " and k=" + k);
-
-                // Compare results in order (KNN should maintain order)
-                for (int i = 0; i < originalResults.size(); i++) {
-                    assertEquals(originalResults.get(i).id, refactoredResults.get(i).id,
-                                "Boolean KNN result order should be identical at position " + i);
-                }
-            }
-        }
-    }
-
-    private void compareTopKKNNQueryResults(RefactorIRTree refactored, IRTree original) {
-        ArrayList<Integer> keywords = new ArrayList<>(Collections.singletonList(101));
-        ArrayList<Double> keywordWeights = new ArrayList<>(Collections.singletonList(1.0));
-
-        double[] alphas = {0.3, 0.5, 0.7};
-        int[] kValues = {1, 2};
-
-        for (double alpha : alphas) {
-            for (int k : kValues) {
-                SKNNQuery query = new SKNNQuery(1, alpha, queryPointInRegion, keywords, keywordWeights);
-
-                List<SKNNQuery.Result> originalResults = original.topkKnnQuery(documentIndex, query, k);
-                List<SKNNQuery.Result> refactoredResults = refactored.topkKnnQuery(refactoredDocumentIndex, query, k);
-
-                assertEquals(originalResults.size(), refactoredResults.size(),
-                            "TopK KNN query should return same number of results for alpha=" + alpha + " and k=" + k);
-
-                // Compare results and scores
-                for (int i = 0; i < originalResults.size(); i++) {
-                    assertEquals(originalResults.get(i).id, refactoredResults.get(i).id,
-                                "TopK KNN result order should be identical at position " + i);
-                    assertEquals(originalResults.get(i).cost, refactoredResults.get(i).cost, 1e-6,
-                                "TopK KNN scores should be identical at position " + i);
-                }
-            }
-        }
-    }
-
-    private void compareSelfJoinQueryResults(RefactorIRTree refactored, IRTree original) {
-        ArrayList<Integer> keywords = new ArrayList<>(Arrays.asList(101, 102, 103));
-        ArrayList<Double> keywordWeights = new ArrayList<>(Arrays.asList(1.0, 1.0, 1.0));
-        Point queryLocation = new Point(new double[]{15.0, 20.0});
-
-        SKJoinQuery joinQuery = new SKJoinQuery(1, 0.5, queryLocation, keywords, keywordWeights);
-        float maxDistance = 30.0f;
-        float textualThreshold = 0.5f;
-        AbstractIRTree.ThresholdAdjustment thresholdAdjustment = AbstractIRTree.ThresholdAdjustment.STRICT;
-        AbstractIRTree.JoinStrategy joinStrategy = AbstractIRTree.JoinStrategy.NONE;
-
-        // Test different self-join implementations
-        List<SKJoinQuery.Result> originalBestFirst = original.selfJoinSKQueryBestFirst(documentIndex, joinQuery, maxDistance, textualThreshold, false);
-        List<SKJoinQuery.Result> refactoredBestFirst = refactored.selfJoinSKQueryBestFirst(refactoredDocumentIndex, joinQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
-
-        assertEquals(originalBestFirst.size(), refactoredBestFirst.size(),
-                    "Self-join best-first should return same number of results");
-
-        Set<String> originalPairs = originalBestFirst.stream()
-            .map(r -> Math.min(r.getPairId1(), r.getPairId2()) + "-" + Math.max(r.getPairId1(), r.getPairId2()))
-            .collect(Collectors.toSet());
-        Set<String> refactoredPairs = refactoredBestFirst.stream()
-            .map(r -> Math.min(r.getPairId1(), r.getPairId2()) + "-" + Math.max(r.getPairId1(), r.getPairId2()))
-            .collect(Collectors.toSet());
-
-        assertEquals(originalPairs, refactoredPairs,
-                    "Self-join should return same pairs");
-
-        // Test recursive implementation
-        List<SKJoinQuery.Result> originalRecursive = original.selfJoinSKQueryRecursive(documentIndex, joinQuery, maxDistance, textualThreshold, false, true);
-        List<SKJoinQuery.Result> refactoredRecursive = refactored.selfJoinSKQueryRecursive(refactoredDocumentIndex, joinQuery, maxDistance, textualThreshold, thresholdAdjustment, joinStrategy);
-
-        assertEquals(originalRecursive.size(), refactoredRecursive.size(),
-                    "Self-join recursive should return same number of results");
-
-        // Test plain sweep implementation
-        List<SKJoinQuery.Result> originalPlainSweep = original.selfJoinSKQueryTestWithPlainSweep(documentIndex, joinQuery, maxDistance, textualThreshold, false);
-        List<SKJoinQuery.Result> refactoredPlainSweep = refactored.selfJoinSKQueryBestFirst(refactoredDocumentIndex, joinQuery, maxDistance, textualThreshold, thresholdAdjustment, AbstractIRTree.JoinStrategy.PLANE_SWEEP);
-
-        assertEquals(originalPlainSweep.size(), refactoredPlainSweep.size(),
-                    "Self-join plain sweep should return same number of results");
-    }
-
-    private void compareAggregateQueryResults(RefactorIRTree refactored, IRTree original) {
-        List<Double> defaultKeywordWeights = new ArrayList<>(Collections.singletonList(1.0));
-
-        // Test gNNk query
-        Query q1 = new Query(1001, 0.5, new Point(new double[]{10.0, 20.0}),
-                new ArrayList<>(Collections.singletonList(101)), defaultKeywordWeights);
-        Query q2 = new Query(1002, 0.5, new Point(new double[]{15.0, 25.0}),
-                new ArrayList<>(Collections.singletonList(102)), defaultKeywordWeights);
-
-        List<Query> queries = Arrays.asList(q1, q2);
-        IAggregator aggregator = AggregatorFactory.getAggregator("SUM");
-        AggregateSKNNQuery gnnkQuery = new AggregateSKNNQuery(1, queries, queries.size(), aggregator);
-        int topk = 1;
-
-        List<AggregateSKNNQuery.Result> originalGnnk = original.gnnk(documentIndex, gnnkQuery, topk);
-        List<AggregateSKNNQuery.Result> refactoredGnnk = refactored.gnnk(refactoredDocumentIndex, gnnkQuery, topk);
-
-        assertEquals(originalGnnk.size(), refactoredGnnk.size(),
-                    "gNNk query should return same number of results");
-
-        if (!originalGnnk.isEmpty() && !refactoredGnnk.isEmpty()) {
-            assertEquals(originalGnnk.get(0).id, refactoredGnnk.get(0).id,
-                        "gNNk top result should be identical");
-            assertEquals(originalGnnk.get(0).aggregateCost.getCombinedCost(), refactoredGnnk.get(0).aggregateCost.getCombinedCost(), 1e-6,
-                        "gNNk aggregate cost should be identical");
-        }
-
-        // Test sGNNk query
-        Query q3 = new Query(2003, 0.4, new Point(new double[]{12.0, 22.0}),
-                new ArrayList<>(Collections.singletonList(103)), defaultKeywordWeights);
-
-        List<Query> sgnnkQueries = Arrays.asList(q1, q2, q3);
-        AggregateSKNNQuery sgnnkQuery = new AggregateSKNNQuery(2, sgnnkQueries, sgnnkQueries.size(), aggregator);
-        sgnnkQuery.subGroupSize = 2;
-
-        List<AggregateSKNNQuery.Result> originalSgnnk = original.sgnnk(documentIndex, sgnnkQuery, topk);
-        List<AggregateSKNNQuery.Result> refactoredSgnnk = refactored.sgnnk(refactoredDocumentIndex, sgnnkQuery, topk);
-
-        assertEquals(originalSgnnk.size(), refactoredSgnnk.size(),
-                    "sGNNk query should return same number of results");
-
-        if (!originalSgnnk.isEmpty() && !refactoredSgnnk.isEmpty()) {
-            assertEquals(originalSgnnk.get(0).id, refactoredSgnnk.get(0).id,
-                        "sGNNk top result should be identical");
-            assertEquals(originalSgnnk.get(0).queryIds.size(), refactoredSgnnk.get(0).queryIds.size(),
-                        "sGNNk query IDs count should be identical");
-        }
-    }
-
-    @Test
-    void testTreeStructureComparison() {
-        // Create refactored tree with identical configuration
-        RefactorIRTree refactoredTree = new RefactorIRTree(propertySet, storageManager, datasetParameters);
-
-        // Insert identical data
-        for (Map.Entry<Integer, IShape> entry : sampleSpatialObjects.entrySet()) {
-            refactoredTree.insertData(entry.getKey(), entry.getValue());
-        }
-
-        AbstractDocumentStore refactoredWeightStore = new HashMapDocumentStore();
-        HashMapInvertedFileIndex refactoredDocumentIndex = new HashMapInvertedFileIndex(0);
-
-        WeightCompute.ComputeTermWeights(sampleTextualObjects, refactoredWeightStore, 0.5);
-        refactoredTree.createIRTree(refactoredWeightStore, refactoredDocumentIndex);
-
-        // Compare tree structure representations
-        String originalStructure = tree.printTreeStructure();
-        String refactoredStructure = refactoredTree.printTreeStructure();
-
-        assertNotNull(originalStructure, "Original tree structure should not be null");
-        assertNotNull(refactoredStructure, "Refactored tree structure should not be null");
-
-        // The structures should be functionally equivalent, though exact string match may vary
-        // due to implementation details like object references
-        assertTrue(originalStructure.length() > 0, "Original tree structure should contain data");
-        assertTrue(refactoredStructure.length() > 0, "Refactored tree structure should contain data");
-
-        // Compare root node properties if accessible
-        // This would require examining the internal structure more deeply
-        Statistics originalStats = (Statistics) tree.getStatistics();
-        Statistics refactoredStats = (Statistics) refactoredTree.getStatistics();
-
-        assertEquals(originalStats.getTreeHeight(), refactoredStats.getTreeHeight(),
-                    "Tree heights should be identical");
     }
 
     @Test
     void testDifferentInvertedIndexImplementations() {
         // Test that both trees work with different inverted index implementations
-        RefactorIRTree refactoredTree = new RefactorIRTree(propertySet, storageManager, datasetParameters);
+        IRTree refactoredTree = new IRTree(propertySet, storageManager, datasetParameters);
 
         for (Map.Entry<Integer, IShape> entry : sampleSpatialObjects.entrySet()) {
             refactoredTree.insertData(entry.getKey(), entry.getValue());
