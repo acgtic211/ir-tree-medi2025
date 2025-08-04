@@ -4,8 +4,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.ual.documentindex.IDocumentIndex;
 import org.ual.spatialindex.parameters.DatasetParameters;
+import org.ual.spatialindex.rtree.BulkLoadMethod;
 import org.ual.spatialindex.rtree.RTree;
-import org.ual.spatialindex.rtree.RefactoredRTree;
 import org.ual.spatialindex.spatialindex.ISpatialIndex;
 import org.ual.spatialindex.spatialindex.Region;
 import org.ual.spatialindex.spatialindex.SpatialIndex;
@@ -15,13 +15,9 @@ import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.NodeStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
 import org.ual.spatiotextualindex.cdirtree.CDIRTree;
-import org.ual.spatiotextualindex.cdirtree.RefactorCDIRTree;
 import org.ual.spatiotextualindex.cirtree.CIRTree;
-import org.ual.spatiotextualindex.cirtree.RefactorCIRTree;
 import org.ual.spatiotextualindex.dirtree.DIRTree;
-import org.ual.spatiotextualindex.dirtree.RefactorDIRTree;
 import org.ual.spatiotextualindex.irtree.IRTree;
-import org.ual.spatiotextualindex.irtree.RefactorIRTree;
 import org.ual.utils.main.StatisticsLogic;
 
 import java.io.FileReader;
@@ -92,14 +88,18 @@ public class BuildSpatialIndices {
      * @return A new RTree containing all data points from the dataset
      */
     public static RTree bulkloadRTree(DatasetParameters datasetParameters, int fanout,
-                                      float fillFactor, int dimension, int treeVariant, int nearMinimumOverlapFactor, RTree.BulkLoadMethod bulkLoadMethod) {
-        try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
+                                      float fillFactor, int dimension, int treeVariant, int nearMinimumOverlapFactor, BulkLoadMethod bulkLoadMethod) {
+        logger.info("Starting bulk load RTree construction with method: {}", bulkLoadMethod);
+
+        try (LineNumberReader locationReader = new LineNumberReader(new FileReader(datasetParameters.locationFile))) {
             // Initialize common RTree properties
             PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
 
             // Create storage manager and initialize the tree
             IStorageManager storageManager = new NodeStorageManager();
             RTree tree = new RTree(propertySet, storageManager, datasetParameters);
+
+            logger.debug("RTree initialized with fanout: {}, fillFactor: {}, dimension: {}", fanout, fillFactor, dimension);
 
             // Start performance monitoring
             StatisticsLogic.startMemoryMonitoring();
@@ -109,8 +109,15 @@ public class BuildSpatialIndices {
             // Read all points into memory for bulk loading
             int count = 0;
             String line;
+            logger.info("Reading data points for bulk loading...");
+
             while ((line = locationReader.readLine()) != null) {
                 String[] temp = line.split(",");
+                if (temp.length < 3) {
+                    logger.warn("Skipping invalid line: {}", line);
+                    continue;
+                }
+
                 int id = Integer.parseInt(temp[0]);
                 double x = Double.parseDouble(temp[1]);
                 double y = Double.parseDouble(temp[2]);
@@ -119,29 +126,45 @@ public class BuildSpatialIndices {
                 double[] f2 = {x, y};
                 Region region = new Region(f1, f2);
 
-                tree.storePseudoNodes(null, region, id);
+                tree.storePseudoNodes(id, region);
                 count++;
+
+                if (count % 10000 == 0) {
+                    logger.debug("Processed {} data points", count);
+                }
             }
 
+            logger.info("Finished reading {} data points", count);
+
             // Perform bulk loading
-            logger.info("Processing pseudo nodes and creating the tree structure");
+            logger.info("Processing pseudo nodes and creating the tree structure using {}", bulkLoadMethod);
+            long bulkLoadStart = System.currentTimeMillis();
             tree.bulkLoadRTree(bulkLoadMethod);
+            long bulkLoadTime = System.currentTimeMillis() - bulkLoadStart;
+            logger.info("Bulk loading completed in {} ms", bulkLoadTime);
 
             // Clear pseudo nodes to free memory
+            int pseudoNodeCount = tree.pseudoNodes.size();
             tree.pseudoNodes.clear();
-            logger.info("Done processing pseudo nodes");
+            logger.info("Cleared {} pseudo nodes from memory", pseudoNodeCount);
 
             // Collect and log performance metrics
             collectSpatialComponentMetrics(initMem, startTime);
-            logSpatialComponentStatistics(tree, count, "Bulk-loaded (" + bulkLoadMethod.toString() + ")");
+            String treeDescription = "Bulk-loaded (" + bulkLoadMethod.toString() + ")";
+            logSpatialComponentStatistics(tree, count, treeDescription);
 
             // Validate tree structure
             validateTree(tree, propertySet);
 
+            logger.info("RTree bulk loading completed successfully");
             return tree;
+
         } catch (IOException e) {
-            logger.error("Fail to operate with file: ", e);
-            throw new RuntimeException(e);
+            logger.error("Failed to read from location file: {}", datasetParameters.locationFile, e);
+            throw new RuntimeException("RTree bulk loading failed", e);
+        } catch (NumberFormatException e) {
+            logger.error("Invalid number format in location file", e);
+            throw new RuntimeException("RTree bulk loading failed due to invalid data format", e);
         }
     }
 
@@ -216,17 +239,17 @@ public class BuildSpatialIndices {
     }
 
 
-    public static RefactorIRTree buildRefactorIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
-                                                    int dimension, int treeVariant, int nearMinimumOverlapFactor, AbstractDocumentStore dms,
-                                                    IDocumentIndex invertedFile) {
-        RefactorIRTree refactorIRTree;
+    public static IRTree buildRefactorIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
+                                             int dimension, int treeVariant, int nearMinimumOverlapFactor, AbstractDocumentStore dms,
+                                             IDocumentIndex invertedFile) {
+        IRTree IRTree;
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             // Initialize common RTree properties
             PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
 
             // Create storage manager and initialize the tree
             IStorageManager storageManager = new NodeStorageManager();
-            refactorIRTree = new RefactorIRTree(propertySet, storageManager, datasetParameters);
+            IRTree = new IRTree(propertySet, storageManager, datasetParameters);
 
             // Start performance monitoring
             StatisticsLogic.startMemoryMonitoring();
@@ -234,14 +257,14 @@ public class BuildSpatialIndices {
             long startTime = System.currentTimeMillis();
 
             // Process data points
-            int count = processDataPoints(locationReader, refactorIRTree, false);
+            int count = processDataPoints(locationReader, IRTree, false);
 
             // Collect and log performance metrics
             collectSpatialComponentMetrics(initMem, startTime);
-            logSpatialComponentStatistics(refactorIRTree, count, SpatialIndex.getTreeVariantString(treeVariant));
+            logSpatialComponentStatistics(IRTree, count, SpatialIndex.getTreeVariantString(treeVariant));
 
             // Validate tree structure
-            validateTree(refactorIRTree, propertySet);
+            validateTree(IRTree, propertySet);
 
         } catch (IOException e) {
             logger.error("Fail to operate with file: ", e);
@@ -254,19 +277,19 @@ public class BuildSpatialIndices {
         StatisticsLogic.startMemoryMonitoring();
 
         // Build the inverted file
-        ArrayList<WeightEntry> invertedIndex = refactorIRTree.createIRTree(dms, invertedFile);
+        ArrayList<WeightEntry> invertedIndex = IRTree.createIRTree(dms, invertedFile);
 
         // Collect and log performance metrics for IR-Tree
         collectTextualComponentMetrics(initMem, startTime);
         logTextualComponentStatistics("IR");
 
         // Final validation
-        boolean ret = refactorIRTree.isIndexValid();
+        boolean ret = IRTree.isIndexValid();
         if (!ret) {
             logger.error("Structure is INVALID!");
         }
 
-        return refactorIRTree;
+        return IRTree;
     }
 
 
@@ -284,10 +307,9 @@ public class BuildSpatialIndices {
      * @param invertedFile Inverted file index to be populated
      * @return A new IR-Tree containing spatial and textual data
      */
-    @Deprecated
-    public static IRTree bulkloadIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
-                                        int dimension, int treeVariant, int nearMinimumOverlapFactor, RTree.BulkLoadMethod bulkLoadMethod,
-                                        AbstractDocumentStore dms, IDocumentIndex invertedFile) {
+    public static IRTree bulkloadRefactorIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
+                                                int dimension, int treeVariant, int nearMinimumOverlapFactor, BulkLoadMethod bulkLoadMethod,
+                                                AbstractDocumentStore dms, IDocumentIndex invertedFile) {
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             // Initialize common RTree properties
             PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
@@ -311,93 +333,10 @@ public class BuildSpatialIndices {
 
             while ((line = locationReader.readLine()) != null) {
                 temp = line.split(",");
-                int id = Integer.parseInt(temp[0]);
-                double x = Double.parseDouble(temp[1]);
-                double y = Double.parseDouble(temp[2]);
-
-                double[] f1 = {x, y};
-                double[] f2 = {x, y};
-                Region region = new Region(f1, f2);
-
-                // Track insertion time
-                long currentCallTime = System.currentTimeMillis();
-                long timeBetweenCalls = currentCallTime - lastCallTime;
-                maxTimeBetweenCalls = Math.max(maxTimeBetweenCalls, timeBetweenCalls);
-                lastCallTime = currentCallTime;
-
-                tree.storePseudoNodes(null, region, id);
-                count++;
-            }
-
-            logger.info("Maximum time between calls: {} ms", maxTimeBetweenCalls);
-
-            // Perform bulk loading
-            logger.info("Processing pseudo nodes and creating the tree structure");
-            tree.bulkLoadRTree(bulkLoadMethod);
-
-            // Clear pseudo nodes to free memory
-            tree.pseudoNodes.clear();
-            logger.info("Done processing pseudo nodes");
-
-            // Collect and log performance metrics
-            collectSpatialComponentMetrics(initMem, startTime);
-            String treeDesc = "Bulk-loaded (" + bulkLoadMethod.toString() + ")";
-            logSpatialComponentStatistics(tree, count, treeDesc);
-
-            // Validate tree structure
-            validateTree(tree, propertySet);
-
-            // Build the textual component (inverted file)
-            initMem = StatisticsLogic.getClearedMem();
-            startTime = System.currentTimeMillis();
-            StatisticsLogic.startMemoryMonitoring();
-
-            // Build the inverted file
-            ArrayList<WeightEntry> invertedIndex = tree.createIRTree(dms, invertedFile);
-
-            // Collect and log performance metrics
-            collectTextualComponentMetrics(initMem, startTime);
-            logTextualComponentStatistics("[IR] " + treeDesc);
-
-            // Final validation
-            boolean isValid = tree.isIndexValid();
-            if (!isValid) {
-                logger.error("Structure is INVALID!");
-            }
-
-            return tree;
-        } catch (IOException e) {
-            logger.error("Fail to operate with file: ", e);
-            throw new RuntimeException(e);
-        }
-    }
-
-    public static RefactorIRTree bulkloadRefactorIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
-                                                int dimension, int treeVariant, int nearMinimumOverlapFactor, RefactoredRTree.BulkLoadMethod bulkLoadMethod,
-                                                AbstractDocumentStore dms, IDocumentIndex invertedFile) {
-        try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
-            // Initialize common RTree properties
-            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
-
-            // Create storage manager and initialize the tree
-            IStorageManager storageManager = new NodeStorageManager();
-            RefactorIRTree tree = new RefactorIRTree(propertySet, storageManager, datasetParameters);
-
-            // Start performance monitoring
-            StatisticsLogic.startMemoryMonitoring();
-            long initMem = StatisticsLogic.getClearedMem();
-            long startTime = System.currentTimeMillis();
-
-            // Read all points into memory for bulk loading
-            int count = 0;
-            String line;
-            String[] temp;
-
-            long lastCallTime = System.currentTimeMillis();
-            long maxTimeBetweenCalls = 0;
-
-            while ((line = locationReader.readLine()) != null) {
-                temp = line.split(",");
+                if (temp.length < 3) {
+                    logger.warn("Skipping invalid line: {}", line);
+                    continue;
+                }
                 int id = Integer.parseInt(temp[0]);
                 double x = Double.parseDouble(temp[1]);
                 double y = Double.parseDouble(temp[2]);
@@ -475,10 +414,9 @@ public class BuildSpatialIndices {
      * @param invertedFile Inverted file index to be populated
      * @return A new CIR-Tree containing spatial and textual data
      */
-    @Deprecated
-    public static CIRTree buildCIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
-                                        int dimension, int treeVariant, int nearMinimumOverlapFactor, int numOfClusters, HashMap<Integer, Integer> clusterTree,
-                                        AbstractDocumentStore dms, IDocumentIndex invertedFile) {
+    public static CIRTree buildRefactorCIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
+                                               int dimension, int treeVariant, int nearMinimumOverlapFactor, int numOfClusters, HashMap<Integer, Integer> clusterTree,
+                                               AbstractDocumentStore dms, IDocumentIndex invertedFile) {
         CIRTree cirTree;
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             // Initialize common RTree properties
@@ -488,61 +426,6 @@ public class BuildSpatialIndices {
             // Create storage manager and initialize the tree
             IStorageManager storageManager = new NodeStorageManager();
             cirTree = new CIRTree(propertySet, storageManager, datasetParameters);
-
-            // Start performance monitoring
-            StatisticsLogic.startMemoryMonitoring();
-            long initMem = StatisticsLogic.getClearedMem();
-            long startTime = System.currentTimeMillis();
-
-            // Process data points
-            int count = processDataPoints(locationReader, cirTree, false);
-
-            // Collect and log performance metrics
-            collectSpatialComponentMetrics(initMem, startTime);
-            logSpatialComponentStatistics(cirTree, count, SpatialIndex.getTreeVariantString(treeVariant));
-
-            // Validate tree structure
-            validateTree(cirTree, propertySet);
-
-        } catch (IOException e) {
-            logger.error("Fail to operate with file: ", e);
-            throw new RuntimeException(e);
-        }
-
-        // Build the textual component (inverted file)
-        long initMem = StatisticsLogic.getClearedMem();
-        long startTime = System.currentTimeMillis();
-        StatisticsLogic.startMemoryMonitoring();
-
-        // Build the inverted file
-        ArrayList<ArrayList<WeightEntry>> invertedIndex = cirTree.createCIRTree(clusterTree, dms, invertedFile);
-
-        // Collect and log performance metrics for CIR-Tree
-        collectTextualComponentMetrics(initMem, startTime);
-        logTextualComponentStatistics("CIR");
-
-        // Final validation
-        boolean ret = cirTree.isIndexValid();
-        if (!ret) {
-            logger.error("Structure is INVALID!");
-        }
-
-        return cirTree;
-    }
-
-
-    public static RefactorCIRTree buildRefactorCIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
-                                       int dimension, int treeVariant, int nearMinimumOverlapFactor, int numOfClusters, HashMap<Integer, Integer> clusterTree,
-                                       AbstractDocumentStore dms, IDocumentIndex invertedFile) {
-        RefactorCIRTree cirTree;
-        try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
-            // Initialize common RTree properties
-            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
-            propertySet.setProperty("NumberOfClusters", numOfClusters);
-
-            // Create storage manager and initialize the tree
-            IStorageManager storageManager = new NodeStorageManager();
-            cirTree = new RefactorCIRTree(propertySet, storageManager, datasetParameters);
 
             // Start performance monitoring
             StatisticsLogic.startMemoryMonitoring();
@@ -600,10 +483,9 @@ public class BuildSpatialIndices {
      * @param invertedFile Inverted file index to be populated
      * @return A new DIR-Tree containing spatial and textual data
      */
-    @Deprecated
-    public static DIRTree buildDIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
-                                       int dimension, int treeVariant, int nearMinimumOverlapFactor, int maxWord, double betaArea,
-                                       AbstractDocumentStore dms, IDocumentIndex invertedFile) {
+    public static DIRTree buildRefactorDIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
+                                               int dimension, int treeVariant, int nearMinimumOverlapFactor, int maxWord, double betaArea,
+                                               AbstractDocumentStore dms, IDocumentIndex invertedFile) {
         DIRTree dirTree;
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             //maxWord is used to control the number of words involved in tree building.
@@ -617,65 +499,6 @@ public class BuildSpatialIndices {
             // Create storage manager and initialize the tree
             IStorageManager storageManager = new NodeStorageManager();
             dirTree = new DIRTree(propertySet, storageManager, dms, datasetParameters);
-
-            // Start performance monitoring
-            StatisticsLogic.startMemoryMonitoring();
-            long initMem = StatisticsLogic.getClearedMem();
-            long startTime = System.currentTimeMillis();
-
-            // Process data points
-            int count = processDataPoints(locationReader, dirTree,true);
-
-            // Collect and log performance metrics
-            collectSpatialComponentMetrics(initMem, startTime);
-            logSpatialComponentStatistics(dirTree, count, SpatialIndex.getTreeVariantString(treeVariant));
-
-            // Validate tree structure
-            validateTree(dirTree, propertySet);
-
-        } catch (IOException e) {
-            logger.error("Fail to operate with file: ", e);
-            throw new RuntimeException(e);
-        }
-
-        // Build the textual component (inverted file)
-        long initMem = StatisticsLogic.getClearedMem();
-        long startTime = System.currentTimeMillis();
-        StatisticsLogic.startMemoryMonitoring();
-
-        // Build the inverted file
-        ArrayList<WeightEntry> invertedIndex = dirTree.createDIRTree(dms, invertedFile);
-
-        // Collect and log performance metrics for DIR-Tree
-        collectTextualComponentMetrics(initMem, startTime);
-        logTextualComponentStatistics("DIR");
-
-        // Final validation
-        boolean ret = dirTree.isIndexValid();
-        if (!ret) {
-            logger.error("Structure is INVALID!");
-        }
-
-        return dirTree;
-    }
-
-
-    public static RefactorDIRTree buildRefactorDIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
-                                                               int dimension, int treeVariant, int nearMinimumOverlapFactor, int maxWord, double betaArea,
-                                                               AbstractDocumentStore dms, IDocumentIndex invertedFile) {
-        RefactorDIRTree dirTree;
-        try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
-            //maxWord is used to control the number of words involved in tree building.
-            //Large maxWord may incur high construction cost.
-            AbstractDocumentStore.maxWord = maxWord;    // TODO: This is a global variable, consider refactoring to avoid global state
-
-            // Initialize common RTree properties
-            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
-            propertySet.setProperty("BetaArea", betaArea);
-
-            // Create storage manager and initialize the tree
-            IStorageManager storageManager = new NodeStorageManager();
-            dirTree = new RefactorDIRTree(propertySet, storageManager, dms, datasetParameters);
 
             // Start performance monitoring
             StatisticsLogic.startMemoryMonitoring();
@@ -735,10 +558,9 @@ public class BuildSpatialIndices {
      * @param invertedFile Inverted file index to be populated
      * @return A new CDIR-Tree containing spatial and textual data
      */
-    @Deprecated
-    public static CDIRTree buildCDIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
-                                          int dimension, int treeVariant, int nearMinimumOverlapFactor,  int maxWord, double betaArea, int numOfClusters,
-                                          HashMap<Integer, Integer> clusterTree, AbstractDocumentStore dms, IDocumentIndex invertedFile) {
+    public static CDIRTree buildRefactorCDIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
+                                                 int dimension, int treeVariant, int nearMinimumOverlapFactor, int maxWord, double betaArea, int numOfClusters,
+                                                 HashMap<Integer, Integer> clusterTree, AbstractDocumentStore dms, IDocumentIndex invertedFile) {
         CDIRTree cdirTree;
         try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
             AbstractDocumentStore.maxWord = maxWord;    // TODO: This is a global variable, consider refactoring to avoid global state
@@ -750,62 +572,6 @@ public class BuildSpatialIndices {
             // Create storage manager and initialize the tree
             IStorageManager storageManager = new NodeStorageManager();
             cdirTree = new CDIRTree(propertySet, storageManager, dms, datasetParameters);
-
-            // Start performance monitoring
-            StatisticsLogic.startMemoryMonitoring();
-            long initMem = StatisticsLogic.getClearedMem();
-            long startTime = System.currentTimeMillis();
-
-            // Process data points
-            int count = processDataPoints(locationReader, cdirTree, true);
-
-            // Collect and log performance metrics
-            collectSpatialComponentMetrics(initMem, startTime);
-            logSpatialComponentStatistics(cdirTree, count, SpatialIndex.getTreeVariantString(treeVariant));
-
-            // Validate tree structure
-            validateTree(cdirTree, propertySet);
-
-        } catch (IOException e) {
-            logger.error("Fail to operate with file: ", e);
-            throw new RuntimeException(e);
-        }
-
-        // Build the textual component (inverted file)
-        long initMem = StatisticsLogic.getClearedMem();
-        long startTime = System.currentTimeMillis();
-        StatisticsLogic.startMemoryMonitoring();
-
-        // Build the inverted file
-        ArrayList<ArrayList<WeightEntry>> invertedIndex = cdirTree.createCDIRTree(clusterTree, dms, invertedFile);
-
-        // Collect and log performance metrics for DIR-Tree
-        collectTextualComponentMetrics(initMem, startTime);
-        logTextualComponentStatistics("CDIR");
-
-        // Final validation
-        boolean ret = cdirTree.isIndexValid();
-        if (!ret) {
-            logger.error("Structure is INVALID!");
-        }
-
-        return cdirTree;
-    }
-
-    public static RefactorCDIRTree buildRefactorCDIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
-                                                         int dimension, int treeVariant, int nearMinimumOverlapFactor,  int maxWord, double betaArea, int numOfClusters,
-                                                         HashMap<Integer, Integer> clusterTree, AbstractDocumentStore dms, IDocumentIndex invertedFile) {
-        RefactorCDIRTree cdirTree;
-        try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
-            AbstractDocumentStore.maxWord = maxWord;    // TODO: This is a global variable, consider refactoring to avoid global state
-            // Initialize common RTree properties
-            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
-            propertySet.setProperty("BetaArea", betaArea);
-            propertySet.setProperty("NumberOfClusters", numOfClusters);
-
-            // Create storage manager and initialize the tree
-            IStorageManager storageManager = new NodeStorageManager();
-            cdirTree = new RefactorCDIRTree(propertySet, storageManager, dms, datasetParameters);
 
             // Start performance monitoring
             StatisticsLogic.startMemoryMonitoring();
@@ -862,9 +628,7 @@ public class BuildSpatialIndices {
         propertySet.setProperty("LeafCapacity", fanout);
         propertySet.setProperty("Dimension", dimension);
         propertySet.setProperty("TreeVariant", treeVariant);
-        //propertySet.setProperty("NearMinimumOverlapFactor", (int)(fanout * fillFactor)); // TODO MAKE THIS MORE CLEAR
-        //propertySet.setProperty("NearMinimumOverlapFactor", (int)(fanout * 0.35f)); // TODO MAKE THIS MORE CLEAR
-        propertySet.setProperty("NearMinimumOverlapFactor", nearMinimumOverlapFactor); // TODO MAKE THIS MORE CLEAR
+        propertySet.setProperty("NearMinimumOverlapFactor", nearMinimumOverlapFactor);
 
         return propertySet;
     }
@@ -908,27 +672,14 @@ public class BuildSpatialIndices {
                 }
             }
 
-            if (documents != null && (tree instanceof DIRTree || tree instanceof CDIRTree)) {
+            if (documents != null) {
                 if (tree instanceof DIRTree) {
-                    ((DIRTree) tree).insertData(null, region, id, documents);
+                    ((DIRTree) tree).insertData(id, region, documents);
                 } else {
-                    ((CDIRTree) tree).insertData(null, region, id, documents);
+                    ((CDIRTree) tree).insertData(id, region, documents);
                 }
             } else {
-                // TODO TEST THIS
-                if (tree instanceof IRTree) {
-                    tree.insertData(null, region, id);
-                } else if (tree instanceof RefactorIRTree) {
-                    ((RefactorIRTree) tree).insertData(id, region);
-                } else if (tree instanceof RefactorDIRTree) {
-                    ((RefactorDIRTree) tree).insertData(id, region);
-                } else if (tree instanceof RefactorCIRTree) {
-                    ((RefactorCIRTree) tree).insertData(id, region);
-                } else if (tree instanceof RefactorCDIRTree) {
-                    ((RefactorCDIRTree) tree).insertData(id, region);
-                } else {
-                    tree.insertData(null, region, id); // Fallback for other tree types
-                }
+                tree.insertData(id, region); // Fallback for other tree types
             }
             count++;
         }
@@ -936,89 +687,6 @@ public class BuildSpatialIndices {
         logger.info("Maximum time between calls: {} ms", maxTimeBetweenCalls);
         return count;
     }
-
-
-
-    /**
-     * Processes data points from the reader and inserts them into the tree
-     */
-//    private static int processDataPoints(LineNumberReader reader, ISpatialIndex tree) throws IOException {
-//        int count = 0;
-//        int id;
-//        double x1, y1;
-//        double[] f1 = new double[2];
-//        double[] f2 = new double[2];
-//        String line;
-//        String[] temp;
-//
-//        long lastCallTime = System.currentTimeMillis();
-//        long maxTimeBetweenCalls = 0;
-//
-//        while ((line = reader.readLine()) != null) {
-//            temp = line.split(",");
-//            id = Integer.parseInt(temp[0]);
-//            x1 = Double.parseDouble(temp[1]);
-//            y1 = Double.parseDouble(temp[2]);
-//
-//            f1[0] = x1; f1[1] = y1;
-//            f2[0] = x1; f2[1] = y1;
-//            Region region = new Region(f1, f2);
-//
-//            // Track insertion time
-//            long currentCallTime = System.currentTimeMillis();
-//            long timeBetweenCalls = currentCallTime - lastCallTime;
-//            maxTimeBetweenCalls = Math.max(maxTimeBetweenCalls, timeBetweenCalls);
-//            lastCallTime = currentCallTime;
-//
-//            tree.insertData(null, region, id);
-//            count++;
-//        }
-//
-//        logger.info("Maximum time between calls: {} ms", maxTimeBetweenCalls);
-//        return count;
-//    }
-
-
-    /**
-     * Processes data points from the reader and inserts them into the tree
-     */
-//    private static int processDataPointsDoc(LineNumberReader reader, ISpatialIndex tree) throws IOException {
-//        int count = 0;
-//        int id;
-//        double x1, y1;
-//        double[] f1 = new double[2];
-//        double[] f2 = new double[2];
-//        String line;
-//        String[] temp;
-//
-//        long lastCallTime = System.currentTimeMillis();
-//        long maxTimeBetweenCalls = 0;
-//
-//        while ((line = reader.readLine()) != null) {
-//            temp = line.split(",");
-//            id = Integer.parseInt(temp[0]);
-//            x1 = Double.parseDouble(temp[1]);
-//            y1 = Double.parseDouble(temp[2]);
-//
-//            f1[0] = x1; f1[1] = y1;
-//            f2[0] = x1; f2[1] = y1;
-//            Region region = new Region(f1, f2);
-//
-//            // Track insertion time
-//            long currentCallTime = System.currentTimeMillis();
-//            long timeBetweenCalls = currentCallTime - lastCallTime;
-//            maxTimeBetweenCalls = Math.max(maxTimeBetweenCalls, timeBetweenCalls);
-//            lastCallTime = currentCallTime;
-//
-//            HashSet<Integer> documents = ((DIRTree) tree).getDocumentStore().readSet(id);
-//
-//            tree.insertData(null, region, id, documents);
-//            count++;
-//        }
-//
-//        logger.info("Maximum time between calls: {} ms", maxTimeBetweenCalls);
-//        return count;
-//    }
 
 
     /**
@@ -1081,10 +749,4 @@ public class BuildSpatialIndices {
             logger.error("Structure is INVALID!");
         }
     }
-
-
-
-
-
-
 }
