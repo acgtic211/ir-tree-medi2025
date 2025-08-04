@@ -136,11 +136,19 @@ public class ArrayListInvertedFileIndex implements IDocumentIndex{
     }
 
     @Override
-    public HashMap<Integer, Double> calculateTextualRelevancy(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights) {
+    public HashMap<Integer, Double> calculateTextualRelevancy(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights, SimilarityType similarityType) {
         throw new NotImplementedException();
     }
 
     @Override
+    public HashMap<Integer, Double> calculateTextualRelevancyClusterEnhance(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights, SimilarityType similarityType) {
+        throw new NotImplementedException();
+    }
+
+    public HashMap<Integer, Double> calculateTextualRelevancy(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights) {
+        throw new NotImplementedException();
+    }
+
     public HashMap<Integer, Double> calculateTextualRelevancyClusterEnhance(int nodeId1, int nodeId2, List<Integer> keywords, List<Double> keywordWeights) {
         throw new NotImplementedException();
     }
