@@ -1,9 +1,9 @@
 package org.ual.spatialindex.rtree;
 
-import org.ual.spatialindex.rtreebase.BaseStatistics;
+import org.ual.spatialindex.rtreebase.AbstractStatistics;
 
-public class Statistics extends BaseStatistics {
-    public Statistics(BaseStatistics s) {
+public class Statistics extends AbstractStatistics {
+    public Statistics(AbstractStatistics s) {
         super(s);
     }
 
@@ -12,7 +12,7 @@ public class Statistics extends BaseStatistics {
     }
 
     @Override
-    public BaseStatistics clone() {
+    public AbstractStatistics clone() {
         return new Statistics(this);
     }
 }

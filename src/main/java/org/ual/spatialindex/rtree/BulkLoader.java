@@ -2,11 +2,10 @@ package org.ual.spatialindex.rtree;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.ual.spatialindex.rtreebase.BaseIndex;
-import org.ual.spatialindex.rtreebase.BaseLeaf;
-import org.ual.spatialindex.rtreebase.BaseNode;
-import org.ual.spatialindex.rtreebase.BaseRTree;
-import org.ual.spatialindex.spatialindex.NodeData;
+import org.ual.spatialindex.rtreebase.AbstractRTree;
+import org.ual.spatialindex.rtreebase.Index;
+import org.ual.spatialindex.rtreebase.Leaf;
+import org.ual.spatialindex.rtreebase.Node;
 import org.ual.spatialindex.spatialindex.Region;
 import org.ual.utils.main.StatisticsLogic;
 
@@ -16,13 +15,13 @@ import java.util.Collections;
 public class BulkLoader {
     private static final Logger logger = LogManager.getLogger(BulkLoader.class);
 
-    public void bulkLoadUsingSTR(RTree rTree, ArrayList<BaseRTree.Data> spatialData, int index, int leaf) {
+    public void bulkLoadUsingSTR(RTree rTree, ArrayList<AbstractRTree.Data> spatialData, int index, int leaf) {
         if (spatialData.isEmpty())
             throw new IllegalArgumentException("BulkLoadUsingSTR: spatialData cannot be empty");
 
         StatisticsLogic.startTimeMeasurement();
         // Read the root node and delete it.
-        BaseNode n = rTree.readNode(rTree.getRootIdentifier());
+        Node n = rTree.readNode(rTree.getRootIdentifier());
         rTree.deleteNode(n);
         StatisticsLogic.stopTimeMeasurement();
         logger.info("STR First read: {}  ms", StatisticsLogic.getElapsedTimeMillis());
@@ -32,8 +31,8 @@ public class BulkLoader {
 
         StatisticsLogic.startTimeMeasurement();
         // Insert all data entries into the first sorter (root)
-        for (BaseRTree.Data data : spatialData) {
-            firstSorter.insert(new Record((Region) data.getShape(), data.getIdentifier(), data.getData(), 0));
+        for (AbstractRTree.Data data : spatialData) {
+            firstSorter.insert(new Record(data.getIdentifier(), (Region) data.getShape(), 0));
         }
         // Sort the first sorter.
         firstSorter.sort();
@@ -100,19 +99,19 @@ public class BulkLoader {
 
                 // When we have b records, create a node
                 if (nodeRecords.size() == b) {
-                    BaseNode node = createNode(rTree, nodeRecords, level);
+                    Node node = createNode(rTree, nodeRecords, level);
                     nodeRecords.clear();
                     rTree.writeNode(node);
-                    secondSorter.insert(new Record(node.getMBR(), node.getIdentifier(), null, 0));
+                    secondSorter.insert(new Record(node.getIdentifier(), node.getMBR(), 0));
                     rTree.setRootIdentifier(node.getIdentifier());
                 }
             }
 
             // Handle any remaining records
             if (!nodeRecords.isEmpty()) {
-                BaseNode node = createNode(rTree, nodeRecords, level);
+                Node node = createNode(rTree, nodeRecords, level);
                 rTree.writeNode(node);
-                secondSorter.insert(new Record(node.getMBR(), node.getIdentifier(), null, 0));
+                secondSorter.insert(new Record(node.getIdentifier(), node.getMBR(), 0));
                 rTree.setRootIdentifier(node.getIdentifier());
             }
         } else {
@@ -147,11 +146,11 @@ public class BulkLoader {
     }
 
 
-    protected BaseNode createNode(RTree rTree, ArrayList<Record> records, int level) {
+    protected Node createNode(RTree rTree, ArrayList<Record> records, int level) {
         // Create the appropriate node type based on level
-        BaseNode node = (level == 0)
-            ? new BaseLeaf(rTree, -1)
-            : new BaseIndex(rTree, -1, level);
+        Node node = (level == 0)
+                ? new Leaf(rTree, -1)
+                : new Index(rTree, -1, level);
 
         // Pre-calculate the number of records for potentially better memory allocation
         int recordCount = records.size();
@@ -159,7 +158,7 @@ public class BulkLoader {
         // Insert all records into the node - avoid iterator creation if possible
         for (int i = 0; i < recordCount; i++) {
             Record record = records.get(i);
-            node.insertEntry(record.nodeData, record.region, record.id);
+            node.insertEntry(record.id, record.region);
         }
 
         // Clear the records collection to free memory
@@ -224,16 +223,14 @@ public class BulkLoader {
 
 
     protected class Record implements Comparable<Record> {
-        public Region region;
         public int id;
-        public NodeData nodeData;
+        public Region region;
         public int sortingDimension;
         // length field was unused so it's been removed
 
-        public Record(Region region, int id, NodeData nodeData, int sortingDimension) {
+        public Record(int id, Region region, int sortingDimension) {
             this.region = region;
             this.id = id;
-            this.nodeData = nodeData;
             this.sortingDimension = sortingDimension;
         }
 
