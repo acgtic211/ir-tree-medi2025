@@ -4,6 +4,7 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.ual.algorithm.aggregator.IAggregator;
+import org.ual.documentindex.SimilarityType;
 import org.ual.querygeneration.AggregateSKNNQueryGenerator;
 import org.ual.querygeneration.SKNNQueryGenerator;
 import org.ual.querytype.AggregateSKNNQuery;
@@ -13,6 +14,8 @@ import org.ual.spatialindex.parameters.DatasetParameters;
 import org.ual.spatialindex.spatialindex.Cost;
 import org.ual.spatialindex.spatialindex.ISpatioTextualIndex;
 import org.ual.spatiotextualindex.irtreebase.AbstractIRTree;
+import org.ual.spatiotextualindex.irtreebase.JoinStrategy;
+import org.ual.spatiotextualindex.irtreebase.ThresholdPolicy;
 import org.ual.utils.ResultQueryTotal;
 import org.ual.utils.io.QueryResultWriter;
 import org.ual.utils.stats.QueryStats;
@@ -617,7 +620,7 @@ public class QueryLogic {
                 //List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryBestFirst(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, AbstractIRTree.ThresholdAdjustment.STRICT);
 
                 // Best first with plain sweep and no threshold adjustment
-                List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryBestFirst(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, AbstractIRTree.ThresholdAdjustment.STRICT, AbstractIRTree.JoinStrategy.PLANE_SWEEP);
+                List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryBestFirst(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, ThresholdPolicy.STRICT, JoinStrategy.PLANE_SWEEP, SimilarityType.WEIGHTED_JACCARD);
 
                 // Recursive with no threshold adjustment
                 //List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryRecursive(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, AbstractIRTree.ThresholdAdjustment.STRICT, AbstractIRTree.JoinStrategy.NONE);

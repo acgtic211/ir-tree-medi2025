@@ -9,8 +9,8 @@ import org.ual.documentindex.ArrayListInvertedFileIndex;
 import org.ual.documentindex.IDocumentIndex;
 import org.ual.documentindex.HashMapInvertedFileIndex;
 import org.ual.spatialindex.parameters.DatasetParameters;
+import org.ual.spatialindex.rtree.BulkLoadMethod;
 import org.ual.spatialindex.rtree.RTree;
-import org.ual.spatialindex.rtree.RefactoredRTree;
 import org.ual.spatialindex.spatialindex.ISpatialIndex;
 import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.spatialindex.storage.HashMapDocumentStore;
@@ -69,7 +69,7 @@ public class IndexLogic {
         logger.info("Done");
     }
 
-    private void createRtreeWithBulkLoading(int fanout, float fillFactor, int dimension, int rtreeVariant, int nearMinimumOverlapFactor, RTree.BulkLoadMethod bulkLoadMethod) {
+    private void createRtreeWithBulkLoading(int fanout, float fillFactor, int dimension, int rtreeVariant, int nearMinimumOverlapFactor, BulkLoadMethod bulkLoadMethod) {
         logger.info("Creating R-Tree using Bulk Loading with parameters: \nfanout:{} \nfillfactor:{} \ndimensions:{}", fanout, fillFactor, dimension);
         spatialIndex = BuildSpatialIndices.bulkloadRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, bulkLoadMethod);
         logger.info("Done");
@@ -104,7 +104,7 @@ public class IndexLogic {
     }
 
 
-    public void createIRtreeWithBulkLoadingNEW(int fanout, float fillFactor, int dimension, int rtreeVariant, int nearMinimumOverlapFactor, RefactoredRTree.BulkLoadMethod bulkLoadMethod) {
+    public void createIRtreeWithBulkLoadingNEW(int fanout, float fillFactor, int dimension, int rtreeVariant, int nearMinimumOverlapFactor, BulkLoadMethod bulkLoadMethod) {
         logger.info("BulkLoad IR-Tree");
         //spatialIndex = BuildSpatialIndices.bulkloadIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, bulkLoadMethod, keywordsWeightStorage, textualIndex);   // TODO REMOVE TREE VARIANT
         spatialIndex = BuildSpatialIndices.bulkloadRefactorIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, bulkLoadMethod, keywordsWeightStorage, textualIndex);   // TODO REMOVE TREE VARIANT

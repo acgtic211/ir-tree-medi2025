@@ -7,8 +7,8 @@ import org.ual.algorithm.aggregator.IAggregator;
 import org.ual.spatialindex.parameters.Dataset;
 import org.ual.spatialindex.parameters.ParametersFactory;
 import org.ual.spatialindex.parameters.DatasetParameters;
+import org.ual.spatialindex.rtree.BulkLoadMethod;
 import org.ual.spatialindex.rtree.RTree;
-import org.ual.spatialindex.rtree.RefactoredRTree;
 import org.ual.spatialindex.spatialindex.SpatialIndex;
 import org.ual.utils.ResultQueryTotal;
 import org.ual.utils.main.IndexLogic;
@@ -79,7 +79,7 @@ public class OldMain {
     static SpatialIndexType selectedSpatialIndex;
 
     // BulkLoader Method
-    static RTree.BulkLoadMethod bulkLoadMethod = RTree.BulkLoadMethod.BLM_STR;
+    static BulkLoadMethod bulkLoadMethod = BulkLoadMethod.STR;
 
     enum QueryTypeGroup {
         AGGREGATE,
@@ -219,7 +219,7 @@ public class OldMain {
             indexLogic.createIRtreeNEW(fanout, fillFactor, dimension, rTreeVariant, nearMinimumOverlapFactor);
         } else if(selectedSpatialIndex == SpatialIndexType.IR_Bulk) {
             //indexLogic.createIRtreeWithBulkLoading(fanout, fillFactor, dimension, bulkLoadMethod);//fanout, fanout);//, 10000, 100);// TODO expose more parameters
-            indexLogic.createIRtreeWithBulkLoadingNEW(fanout, fillFactor, dimension, rTreeVariant, nearMinimumOverlapFactor, RefactoredRTree.BulkLoadMethod.BLM_STR);
+            indexLogic.createIRtreeWithBulkLoadingNEW(fanout, fillFactor, dimension, rTreeVariant, nearMinimumOverlapFactor, BulkLoadMethod.STR);
         } else if(selectedSpatialIndex == SpatialIndexType.DIR) {
             //indexLogic.createDIRtree(fanout, fillFactor, dimension, maxWord, betaArea);
             indexLogic.createDIRtreeNEW(fanout, fillFactor, dimension, rTreeVariant, nearMinimumOverlapFactor, maxWord, betaArea);
