@@ -4,21 +4,18 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.ual.documentindex.IDocumentIndex;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatialindex.rtreebase.BaseNode;
+import org.ual.spatialindex.rtreebase.Node;
 import org.ual.spatialindex.spatialindex.IShape;
-import org.ual.spatialindex.spatialindex.NodeData;
+import org.ual.spatialindex.spatialindex.NodeEntry;
 import org.ual.spatialindex.spatialindex.Region;
 import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.spatialindex.storage.IStore;
 import org.ual.spatialindex.storage.WeightEntry;
 import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
-import org.ual.spatiotextualindex.irtreebase.IRTreeBase;
+import org.ual.spatiotextualindex.irtreebase.AbstractIRTree;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Stack;
+import java.util.*;
 
 /**
  * DIRTree (Document Inverted R-Tree) extends IRTreeBase to optimize spatio-textual
@@ -37,7 +34,7 @@ import java.util.Stack;
  * collections at each node level. The tree optimizes insertion based on both spatial
  * properties and document distributions.</p>
  */
-public class DIRTree extends IRTreeBase {
+public class DIRTree extends AbstractIRTree {
     private static final Logger logger = LogManager.getLogger(DIRTree.class);
 
     /**
@@ -77,7 +74,7 @@ public class DIRTree extends IRTreeBase {
         this.documentNodeMapping = new HashMap<>();
 
         setBetaArea(getFloatProperty(propertySet, "BetaArea", i -> i > 0.0f && i < 1.0f,
-                            "Property BetaArea must be in (0.0, 1.0)"));
+                "Property BetaArea must be in (0.0, 1.0)"));
     }
 
     /**
@@ -107,12 +104,12 @@ public class DIRTree extends IRTreeBase {
     }
 
     /**
-      * Returns the document store that manages the storage and retrieval of documents.
-      * The document store handles operations related to textual information and weight entries
-      * for each document in the DIR-tree.
-      *
-      * @return The AbstractDocumentStore instance used by this DIR-tree
-      */
+     * Returns the document store that manages the storage and retrieval of documents.
+     * The document store handles operations related to textual information and weight entries
+     * for each document in the DIR-tree.
+     *
+     * @return The AbstractDocumentStore instance used by this DIR-tree
+     */
     @Override
     public AbstractDocumentStore getDocumentStore() {
         return documentStore;
@@ -120,14 +117,14 @@ public class DIRTree extends IRTreeBase {
 
 
     /**
-      * Returns the mapping between document IDs and their containing node IDs in the DIR-tree.
-      * Each document ID maps to a set of node IDs where the document appears, enabling efficient
-      * document-to-node lookup operations. This mapping is crucial for document-aware operations
-      * and maintaining the document distribution across the tree structure.
-      *
-      * @return A HashMap mapping document IDs (Integer) to sets of node IDs (HashSet<Integer>)
-      *         where each document is stored
-      */
+     * Returns the mapping between document IDs and their containing node IDs in the DIR-tree.
+     * Each document ID maps to a set of node IDs where the document appears, enabling efficient
+     * document-to-node lookup operations. This mapping is crucial for document-aware operations
+     * and maintaining the document distribution across the tree structure.
+     *
+     * @return A HashMap mapping document IDs (Integer) to sets of node IDs (HashSet<Integer>)
+     *         where each document is stored
+     */
     @Override
     public HashMap<Integer, HashSet<Integer>> getDocumentNodeMapping() {
         return documentNodeMapping;
@@ -137,13 +134,12 @@ public class DIRTree extends IRTreeBase {
      * Inserts data into the DIRTree at the specified shape and ID.
      * This method is not supported in this implementation. Use the version with document parameter instead.
      *
-     * @param data The NodeData to insert.
      * @param shape The shape associated with the data.
      * @param id The identifier for the data.
      * @throws UnsupportedOperationException if called directly.
      */
     @Override
-    public void insertData(NodeData data, final IShape shape, int id) {
+    public void insertData(int id, final IShape shape) {
         throw new UnsupportedOperationException("This method is not supported. Use insertData with document parameter instead.");
     }
 
@@ -151,13 +147,12 @@ public class DIRTree extends IRTreeBase {
      * Inserts data into the DIRTree at the specified region and ID.
      * This method is not supported in this implementation. Use the version with document parameter instead.
      *
-     * @param datum The NodeData to insert.
      * @param region The region associated with the data.
      * @param id The identifier for the data.
      * @throws UnsupportedOperationException if called directly.
      */
     @Override
-    protected void insertDataImpl(NodeData datum, Region region, int id) {
+    protected void insertDataImpl(int id, Region region) {
         throw new UnsupportedOperationException("This method is not supported. Use the version with document parameter instead.");
     }
 
@@ -165,55 +160,53 @@ public class DIRTree extends IRTreeBase {
      * Inserts data into the DIRTree at the specified shape, ID, and document set.
      * This method ensures that the shape has the correct number of dimensions before proceeding.
      *
-     * @param data The NodeData to insert.
      * @param shape The shape associated with the data.
      * @param id The identifier for the data.
      * @param doc The set of document IDs associated with the data.
      */
     @Override
-    public void insertData(final NodeData data, final IShape shape, int id, HashSet<Integer> doc) {
+    public void insertData(int id, final IShape shape, HashSet<Integer> doc) {
         if (shape.getDimension() != dimension)
             throw new IllegalArgumentException("insertData: Shape has the wrong number of dimensions.");
 
         Region mbr = shape.getMBR();
-        insertDataImpl(data, mbr, id, doc);
+        insertDataImpl(id, mbr, doc);
     }
 
     /**
-      * Implements the data insertion algorithm for the DIRTree structure.
-      * This method:
-      * <ol>
-      *   <li>Finds the appropriate leaf node for insertion using R-tree traversal</li>
-      *   <li>Inserts the data into the chosen leaf</li>
-      *   <li>Handles any necessary node splits and propagation up the tree</li>
-      * </ol>
-      *
-      * @param data The node data to be inserted
-      * @param mbr The minimum bounding region of the data
-      * @param id The identifier for the data entry
-      * @param documents The set of document IDs associated with this entry
-      */
+     * Implements the data insertion algorithm for the DIRTree structure.
+     * This method:
+     * <ol>
+     *   <li>Finds the appropriate leaf node for insertion using R-tree traversal</li>
+     *   <li>Inserts the data into the chosen leaf</li>
+     *   <li>Handles any necessary node splits and propagation up the tree</li>
+     * </ol>
+     *
+     * @param mbr The minimum bounding region of the data
+     * @param id The identifier for the data entry
+     * @param documents The set of document IDs associated with this entry
+     */
     @Override
-    protected void insertDataImpl(NodeData data, Region mbr, int id, HashSet<Integer> documents) {
+    protected void insertDataImpl(int id, Region mbr, HashSet<Integer> documents) {
         assert mbr.getDimension() == dimension;
 
         // Read the root node to start traversal
-        BaseNode root = readNode(rootID);
+        Node root = readNode(rootID);
 
         // Initialize overflow tracking for each tree level
-        boolean[] overflowTable = new boolean[root.getLevel()];
-        for (int level = 0; level < root.getLevel(); level++) {
-            overflowTable[level] = false;
+        HashMap<Integer, Boolean> overflowTable = new HashMap<>(root.getLevel());
+        for (int i = 0; i < stats.getTreeHeight(); i++) {
+            overflowTable.put(i, false); // Initialize all levels (0 = leaf, n = root) as not overflowing
         }
 
         // Track the path from root to leaf for split propagation
         Stack<Integer> pathBuffer = new Stack<>();
 
         // Find the best leaf node for insertion based on the MBR
-        BaseNode leafNode = root.chooseSubtree(mbr, 0, pathBuffer, documents);
+        Node leafNode = root.chooseSubtree(mbr, 0, pathBuffer, documents);
 
         // Insert data into the leaf, handling any necessary splits
-        leafNode.insertData(data, mbr, id, pathBuffer, overflowTable, documents);
+        leafNode.insertData(id, mbr, pathBuffer, overflowTable, documents);
 
         // Update statistics
         stats.incrementData();
@@ -237,7 +230,7 @@ public class DIRTree extends IRTreeBase {
 
         logger.debug("Creating DIRTree structure with root ID: {}", rootID);
         // Read the root node to start the traversal process
-        BaseNode rootNode = readNode(rootID);
+        Node rootNode = readNode(rootID);
         if (rootNode == null) {
             logger.error("Failed to read root node with ID: {}", rootID);
             throw new IllegalStateException("Root node could not be retrieved");
@@ -258,18 +251,18 @@ public class DIRTree extends IRTreeBase {
      * @return A list of weight entries representing the aggregated document information for the current node
      * @throws IllegalStateException if a required document or pseudo-document cannot be found
      */
-    private ArrayList<WeightEntry> dirTraversal(IStore ds, IDocumentIndex invertedFile, BaseNode node) {
+    private ArrayList<WeightEntry> dirTraversal(IStore ds, IDocumentIndex invertedFile, Node node) {
         final int nodeId = node.getIdentifier();
 
         // Initialize the inverted file entry for this node
         invertedFile.create(nodeId);
 
         if (node.getLevel() == 0) {
-            // Process leaf node - gather documents from children
+            // Process leaf node - gather documents from entries
             logger.debug("Processing leaf node: {}", nodeId);
 
-            for (int i = 0; i < node.getChildrenCount(); i++) {
-                int docId = node.getChildIdentifier(i);
+            for (Map.Entry<Integer, NodeEntry> entry : node.getNodeEntries().entrySet()) {
+                int docId = entry.getKey();
                 ArrayList<WeightEntry> document = ds.read(docId).weights;
 
                 if (document == null) {
@@ -282,9 +275,9 @@ public class DIRTree extends IRTreeBase {
             // Process index node - recurse through child nodes
             logger.debug("Processing index node: {}", nodeId);
 
-            for (int i = 0; i < node.getChildrenCount(); i++) {
-                int childNodeId = node.getChildIdentifier(i);
-                BaseNode childNode = readNode(childNodeId);
+            for (Map.Entry<Integer, NodeEntry> entry : node.getNodeEntries().entrySet()) {
+                int childNodeId = entry.getKey();
+                Node childNode = readNode(childNodeId);
                 ArrayList<WeightEntry> childPseudoDoc = dirTraversal(ds, invertedFile, childNode);
 
                 if (childPseudoDoc == null) {
@@ -317,7 +310,7 @@ public class DIRTree extends IRTreeBase {
 
         while (!nodesToVisit.isEmpty()) {
             int currentNodeId = nodesToVisit.pop();
-            BaseNode currentNode = readNode(currentNodeId);
+            Node currentNode = readNode(currentNodeId);
             nodesChecked++;
 
             // Validate node has a document collection
@@ -326,19 +319,19 @@ public class DIRTree extends IRTreeBase {
                 return false;
             }
 
-            // Validate index node has child document sets
-            if (!currentNode.isLeaf() && currentNode.getChildDocumentSets() == null) {
-                logger.error("Validation failed: Index node {} has null child document sets array", currentNodeId);
-                return false;
-            }
-
             // For index nodes, verify document consistency between node and children
             if (!currentNode.isLeaf()) {
                 // Collect all documents from children into a single set
                 HashSet<Integer> combinedChildDocuments = new HashSet<>();
-                for (int i = 0; i < currentNode.getChildrenCount(); i++) {
-                    if (currentNode.getChildDocumentSets() != null && currentNode.getChildDocumentSet(i) != null) {
-                        combinedChildDocuments.addAll(currentNode.getChildDocumentSet(i));
+
+                // Iterate through node entries to get child documents
+                for (Map.Entry<Integer, NodeEntry> entry : currentNode.getNodeEntries().entrySet()) {
+                    Integer childNodeId = entry.getKey();
+                    NodeEntry nodeEntry = entry.getValue();
+
+                    // Get documents from the node entry
+                    if (nodeEntry.getDocument() != null) {
+                        combinedChildDocuments.addAll(nodeEntry.getDocument());
                     }
                 }
 
@@ -349,8 +342,8 @@ public class DIRTree extends IRTreeBase {
                 }
 
                 // Queue child nodes for checking
-                for (int i = 0; i < currentNode.getChildrenCount(); i++) {
-                    nodesToVisit.push(currentNode.getChildIdentifier(i));
+                for (Integer childNodeId : currentNode.getNodeEntries().keySet()) {
+                    nodesToVisit.push(childNodeId);
                 }
             }
         }

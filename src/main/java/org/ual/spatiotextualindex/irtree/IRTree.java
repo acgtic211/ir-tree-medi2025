@@ -4,22 +4,24 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.ual.documentindex.IDocumentIndex;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatialindex.rtreebase.BaseNode;
+import org.ual.spatialindex.rtreebase.Node;
+import org.ual.spatialindex.spatialindex.NodeEntry;
 import org.ual.spatialindex.storage.IStore;
 import org.ual.spatialindex.storage.WeightEntry;
 import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
-import org.ual.spatiotextualindex.irtreebase.IRTreeBase;
+import org.ual.spatiotextualindex.irtreebase.AbstractIRTree;
 
 import java.util.ArrayList;
+import java.util.Map;
 
 /**
-  * The IRTree class extends the IRTreeBase and provides functionality for
-  * creating and traversing an IRTree structure for spatio-textual indexing.
-  * It integrates spatial and textual data, allowing efficient storage and
-  * retrieval of documents based on both spatial and textual attributes.
-  */
-public class IRTree extends IRTreeBase {
+ * The IRTree class extends the IRTreeBase and provides functionality for
+ * creating and traversing an IRTree structure for spatio-textual indexing.
+ * It integrates spatial and textual data, allowing efficient storage and
+ * retrieval of documents based on both spatial and textual attributes.
+ */
+public class IRTree extends AbstractIRTree {
     private static final Logger logger = LogManager.getLogger(IRTree.class);
 
     /**
@@ -53,7 +55,7 @@ public class IRTree extends IRTreeBase {
 
         logger.debug("Creating IRTree structure with root ID: {}", rootID);
         // Read the root node to start the traversal process
-        BaseNode rootNode = readNode(rootID);
+        Node rootNode = readNode(rootID);
         if (rootNode == null) {
             logger.error("Failed to read root node with ID: {}", rootID);
             throw new IllegalStateException("Root node could not be retrieved");
@@ -75,7 +77,7 @@ public class IRTree extends IRTreeBase {
      * @return                  An ArrayList of WeightEntry objects representing
      *                          the pseudo-document structure of the IRTree.
      */
-    private ArrayList<WeightEntry> irTraversal(IStore ds, IDocumentIndex invertedFile, BaseNode node) {
+    private ArrayList<WeightEntry> irTraversal(IStore ds, IDocumentIndex invertedFile, Node node) {
         // Create the inverted file entry for this node
         invertedFile.create(node.getIdentifier());
 
@@ -83,9 +85,9 @@ public class IRTree extends IRTreeBase {
             // This is a leaf node (level 0)
             logger.debug("Processing leaf node: {}", node.getIdentifier());
 
-            // Process each child of the leaf node
-            for (int childIndex = 0; childIndex < node.getChildrenCount(); childIndex++) {
-                int docID = node.getChildIdentifier(childIndex);
+            // Process each entry in the leaf node
+            for (Map.Entry<Integer, NodeEntry> entry : node.getNodeEntries().entrySet()) {
+                int docID = entry.getKey();
                 ArrayList<WeightEntry> document = ds.read(docID).weights;
 
                 if (document == null) {
@@ -100,9 +102,9 @@ public class IRTree extends IRTreeBase {
             logger.debug("Processing index node: {}", node.getIdentifier());
 
             // Process each child node recursively
-            for (int childIndex = 0; childIndex < node.getChildrenCount(); childIndex++) {
-                int childID = node.getChildIdentifier(childIndex);
-                BaseNode childNode = readNode(childID);
+            for (Map.Entry<Integer, NodeEntry> entry : node.getNodeEntries().entrySet()) {
+                int childID = entry.getKey();
+                Node childNode = readNode(childID);
 
                 if (childNode == null) {
                     logger.error("Child node not found with ID: {}", childID);

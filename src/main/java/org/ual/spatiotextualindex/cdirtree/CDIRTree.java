@@ -4,34 +4,31 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.ual.documentindex.IDocumentIndex;
 import org.ual.spatialindex.parameters.DatasetParameters;
-import org.ual.spatialindex.rtreebase.BaseNode;
+import org.ual.spatialindex.rtreebase.Node;
 import org.ual.spatialindex.spatialindex.IShape;
-import org.ual.spatialindex.spatialindex.NodeData;
+import org.ual.spatialindex.spatialindex.NodeEntry;
 import org.ual.spatialindex.spatialindex.Region;
 import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.spatialindex.storage.WeightEntry;
 import org.ual.spatialindex.storagemanager.IStorageManager;
 import org.ual.spatialindex.storagemanager.PropertySet;
-import org.ual.spatiotextualindex.irtreebase.IRTreeBase;
+import org.ual.spatiotextualindex.irtreebase.AbstractIRTree;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Stack;
+import java.util.*;
 
 /**
-   * CDIRTree (Clustered Document Inverted R-Tree)
-   * <p>
-   * This class combines the functionality of DIRTree (Document Inverted R-Tree) and
-   * CIRTree (Cluster-based Inverted R-tree) to provide a comprehensive spatial-textual
-   * index structure. It extends {@link IRTreeBase} with document clustering capabilities and
-   * manages document-to-node mappings to optimize spatial-textual queries.
-   * <p>
-   * The tree maintains document organization in clusters while preserving spatial
-   * relationships, supporting efficient document retrieval through its integration
-   * with document store and inverted file components.
-   */
-public class CDIRTree extends IRTreeBase {
+ * CDIRTree (Clustered Document Inverted R-Tree)
+ * <p>
+ * This class combines the functionality of DIRTree (Document Inverted R-Tree) and
+ * CIRTree (Cluster-based Inverted R-tree) to provide a comprehensive spatial-textual
+ * index structure. It extends {@link AbstractIRTree} with document clustering capabilities and
+ * manages document-to-node mappings to optimize spatial-textual queries.
+ * <p>
+ * The tree maintains document organization in clusters while preserving spatial
+ * relationships, supporting efficient document retrieval through its integration
+ * with document store and inverted file components.
+ */
+public class CDIRTree extends AbstractIRTree {
     private static final Logger logger = LogManager.getLogger(CDIRTree.class);
 
     /**
@@ -53,8 +50,8 @@ public class CDIRTree extends IRTreeBase {
      * Handles persistence and retrieval of document data
      */
     protected AbstractDocumentStore documentStore;//objstore
-    
-    
+
+
     public CDIRTree(PropertySet propertySet, IStorageManager storageManager, AbstractDocumentStore documentStore, DatasetParameters datasetParameters) {
         super(propertySet, storageManager, datasetParameters);
         setDocumentAware(true);
@@ -122,13 +119,12 @@ public class CDIRTree extends IRTreeBase {
      * Inserts data into the CDIRTree at the specified shape and ID.
      * This method is not supported in this implementation. Use the version with document parameter instead.
      *
-     * @param data The NodeData to insert.
      * @param shape The shape associated with the data.
      * @param id The identifier for the data.
      * @throws UnsupportedOperationException if called directly.
      */
     @Override
-    public void insertData(NodeData data, final IShape shape, int id) {
+    public void insertData(int id, final IShape shape) {
         throw new UnsupportedOperationException("This method is not supported. Use insertData with document parameter instead.");
     }
 
@@ -136,13 +132,12 @@ public class CDIRTree extends IRTreeBase {
      * Inserts data into the CDIRTree at the specified region and ID.
      * This method is not supported in this implementation. Use the version with document parameter instead.
      *
-     * @param datum The NodeData to insert.
      * @param region The region associated with the data.
      * @param id The identifier for the data.
      * @throws UnsupportedOperationException if called directly.
      */
     @Override
-    protected void insertDataImpl(NodeData datum, Region region, int id) {
+    protected void insertDataImpl(int id, Region region) {
         throw new UnsupportedOperationException("This method is not supported. Use the version with document parameter instead.");
     }
 
@@ -150,33 +145,31 @@ public class CDIRTree extends IRTreeBase {
      * Inserts data into the CDIRTree at the specified shape and ID, along with a set of document IDs.
      * This method ensures that the shape's dimension matches the tree's dimension before proceeding with insertion.
      *
-     * @param data The NodeData to insert.
      * @param shape The shape associated with the data.
      * @param id The identifier for the data.
      * @param doc A set of document IDs associated with the data.
      * @throws IllegalArgumentException if the shape's dimension does not match the tree's dimension.
      */
     @Override
-    public void insertData(final NodeData data, final IShape shape, int id, HashSet<Integer> doc) {
+    public void insertData(int id, final IShape shape, HashSet<Integer> doc) {
         if (shape.getDimension() != dimension)
             throw new IllegalArgumentException("insertData: Shape has the wrong number of dimensions.");
 
         Region mbr = shape.getMBR();
-        insertDataImpl(data, mbr, id, doc);
+        insertDataImpl(id, mbr, doc);
     }
 
     /**
      * Inserts data into the CDIRTree at the specified region and ID, along with a set of document IDs.
      * This method ensures that the region's dimension matches the tree's dimension before proceeding with insertion.
      *
-     * @param data The NodeData to insert.
      * @param mbr The region associated with the data.
      * @param id The identifier for the data.
      * @param doc A set of document IDs associated with the data.
      * @throws IllegalArgumentException if the region's dimension does not match the tree's dimension.
      */
     @Override
-    protected void insertDataImpl(NodeData data, Region mbr, int id, HashSet<Integer> doc) {
+    protected void insertDataImpl(int id, Region mbr, HashSet<Integer> doc) {
         // Verify that the region dimension matches the tree dimension
         assert mbr.getDimension() == dimension;
 
@@ -184,19 +177,20 @@ public class CDIRTree extends IRTreeBase {
         Stack<Integer> pathBuffer = new Stack<>();
 
         // Read the root node
-        BaseNode root = readNode(rootID);
+        Node root = readNode(rootID);
 
         // Initialize overflow tracking for each level in the tree
-        boolean[] overflowTable = new boolean[root.getLevel()];
-        for (int level = 0; level < root.getLevel(); level++) {
-            overflowTable[level] = false;
+        HashMap<Integer, Boolean> overflowTable = new HashMap<>(root.getLevel());
+        for (int i = 0; i < stats.getTreeHeight(); i++) {
+            overflowTable.put(i, false); // Initialize all levels (0 = leaf, n = root) as not overflowing
         }
 
+
         // Find the appropriate leaf node for insertion based on the MBR and documents
-        BaseNode leaf = root.chooseSubtree(mbr, 0, pathBuffer, doc);
+        Node leaf = root.chooseSubtree(mbr, 0, pathBuffer, doc);
 
         // Insert the data into the chosen leaf node
-        leaf.insertData(data, mbr, id, pathBuffer, overflowTable, doc);
+        leaf.insertData(id, mbr, pathBuffer, overflowTable, doc);
 
         // Update statistics to reflect the inserted data
         stats.incrementData();
@@ -224,7 +218,7 @@ public class CDIRTree extends IRTreeBase {
 
         logger.debug("Creating CDIRTree structure with root ID: {}", rootID);
         // Read the root node to start the traversal process
-        BaseNode rootNode = readNode(rootID);
+        Node rootNode = readNode(rootID);
         if (rootNode == null) {
             logger.error("Failed to read root node with ID: {}", rootID);
             throw new IllegalStateException("Root node could not be retrieved");
@@ -244,7 +238,8 @@ public class CDIRTree extends IRTreeBase {
      * @param node           The current node being processed in the traversal
      * @return               A list of cluster-based pseudo-documents
      */
-    private ArrayList<ArrayList<WeightEntry>> cdirTraversal(HashMap<Integer, Integer> clusterTree, AbstractDocumentStore documentStore, IDocumentIndex invertedFile, BaseNode node) {
+    private ArrayList<ArrayList<WeightEntry>> cdirTraversal(HashMap<Integer, Integer> clusterTree, AbstractDocumentStore documentStore,
+                                                            IDocumentIndex invertedFile, Node node) {
         // Create the inverted file entry for the current node
         invertedFile.create(node.getIdentifier());
 
@@ -252,8 +247,8 @@ public class CDIRTree extends IRTreeBase {
             // Process leaf node
             logger.debug("Processing leaf node: {}", node.getIdentifier());
 
-            for (int child = 0; child < node.getChildrenCount(); child++) {
-                int docID = node.getChildIdentifier(child);
+            for (Map.Entry<Integer, NodeEntry> entry : node.getNodeEntries().entrySet()) {
+                int docID = entry.getValue().getIdentifier();
 
                 // Retrieve document weights
                 ArrayList<WeightEntry> document = documentStore.read(docID).weights;
@@ -276,9 +271,9 @@ public class CDIRTree extends IRTreeBase {
             // Process internal node
             logger.debug("Processing internal node: {}", node.getIdentifier());
 
-            for (int child = 0; child < node.getChildrenCount(); child++) {
-                int childID = node.getChildIdentifier(child);
-                BaseNode childNode = readNode(childID);
+            for (Map.Entry<Integer, NodeEntry> entry : node.getNodeEntries().entrySet()) {
+                int childID = entry.getValue().getIdentifier();
+                Node childNode = readNode(childID);
 
                 // Recursively process child node
                 ArrayList<ArrayList<WeightEntry>> pseudoDoc = cdirTraversal(clusterTree, documentStore, invertedFile, childNode);
@@ -301,7 +296,6 @@ public class CDIRTree extends IRTreeBase {
         }
 
         // Generate and return pseudo-documents for the current node
-        //return invertedFile.storeClusterEnhance(node.getIdentifier(), numberOfClusters);
         return invertedFile.storeClusterEnhance(node.getIdentifier());
     }
 }
