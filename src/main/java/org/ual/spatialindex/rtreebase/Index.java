@@ -779,8 +779,10 @@ public class Index extends Node {
             NodeEntry firstEntry = nodeEntries.firstEntry().getValue();
             Region firstMBR = firstEntry.getMBR();
 
-            System.arraycopy(firstMBR.low, 0, nodeMBR.low, 0, rTree.dimension);
-            System.arraycopy(firstMBR.high, 0, nodeMBR.high, 0, rTree.dimension);
+            for (int dim = 0; dim < rTree.dimension; dim++) {
+                nodeMBR.setLow(dim, firstMBR.getLow(dim));
+                nodeMBR.setHigh(dim, firstMBR.getHigh(dim));
+            }
 
             // Expand boundaries to include remaining entries
             for (NodeEntry entry : nodeEntries.values()) {
@@ -789,15 +791,15 @@ public class Index extends Node {
                 }
                 Region entryMBR = entry.getMBR();
                 for (int dim = 0; dim < rTree.dimension; dim++) {
-                    nodeMBR.low[dim] = Math.min(nodeMBR.low[dim], entryMBR.low[dim]);
-                    nodeMBR.high[dim] = Math.max(nodeMBR.high[dim], entryMBR.high[dim]);
+                    nodeMBR.setLow(dim, Math.min(nodeMBR.getLow(dim), entryMBR.getLow(dim)));
+                    nodeMBR.setHigh(dim, Math.max(nodeMBR.getHigh(dim), entryMBR.getHigh(dim)));
                 }
             }
         } else {
             // Handle edge case of a node with no entries
             for (int dim = 0; dim < rTree.dimension; dim++) {
-                nodeMBR.low[dim] = 0;
-                nodeMBR.high[dim] = 0;
+                nodeMBR.setLow(dim,0);
+                nodeMBR.setHigh(dim, 0);
             }
         }
     }

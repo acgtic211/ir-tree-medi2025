@@ -464,39 +464,40 @@ public abstract class Node implements INode {
 
 
     /**
-     * Recalculates the node's Minimum Bounding Rectangle (MBR) based on the current entries.
-     * The method computes the tightest possible bounding box that contains all child entries
-     * by finding the minimum and maximum coordinates across all dimensions.
-     *
-     * <p>This method is called when:
-     * <ul>
-     *   <li>After deleting an entry that touched the node's boundary</li>
-     *   <li>When consolidating nodes during tree maintenance</li>
-     *   <li>After structural modifications that may affect the node's spatial extent</li>
-     * </ul>
-     *
-     * <p>The recalculation process:
-     * <ol>
-     *   <li>Resets the node's MBR to positive/negative infinity bounds</li>
-     *   <li>Iterates through all child entries</li>
-     *   <li>Updates the MBR bounds to include each child's extent</li>
-     * </ol>
-     *
-     * @see #deleteEntry(int)
-     * @see #condenseTree(Stack, Stack)
-     */
+      * Recalculates the node's Minimum Bounding Rectangle (MBR) to tightly enclose all entries.
+      * This method iterates through all child entries and computes the smallest possible
+      * bounding box by finding the minimum and maximum coordinates in each dimension.
+      *
+      * <p>The method is invoked when:
+      * <ul>
+      *   <li>An entry is deleted that touches the node's MBR boundary</li>
+      *   <li>Nodes are consolidated during R-tree maintenance</li>
+      *   <li>The node's spatial structure has been modified</li>
+      * </ul>
+      *
+      * <p>Implementation steps:
+      * <ol>
+      *   <li>Sets MBR bounds to infinity for each dimension</li>
+      *   <li>Scans all child entries to find extremes</li>
+      *   <li>Adjusts MBR coordinates to contain all entries</li>
+      * </ol>
+      *
+      * @see #deleteEntry(int)
+      * @see #condenseTree(Stack, Stack)
+      */
     protected void recalculateNodeMBR() {
         // Reset MBR boundaries
         for (int dim = 0; dim < rTree.dimension; dim++) {
-            nodeMBR.low[dim] = Double.POSITIVE_INFINITY;
-            nodeMBR.high[dim] = Double.NEGATIVE_INFINITY;
+            nodeMBR.setLow(dim, Double.POSITIVE_INFINITY);
+            nodeMBR.setHigh(dim, Double.NEGATIVE_INFINITY);
         }
 
         // Rebuild MBR from remaining entries
         for (NodeEntry entry : nodeEntries.values()) {
+            Region entryMBR = entry.getMBR();
             for (int dim = 0; dim < rTree.dimension; dim++) {
-                nodeMBR.low[dim] = Math.min(nodeMBR.low[dim], entry.getMBR().low[dim]);
-                nodeMBR.high[dim] = Math.max(nodeMBR.high[dim], entry.getMBR().high[dim]);
+                nodeMBR.setLow(dim, Math.min(nodeMBR.getLow(dim), entryMBR.getLow(dim)));
+                nodeMBR.setHigh(dim, Math.max(nodeMBR.getHigh(dim), entryMBR.getHigh(dim)));
             }
         }
     }
@@ -1236,8 +1237,8 @@ public abstract class Node implements INode {
 
                     // Find entries with min low and max high for normalization
                     for (NodeEntry entry : nodeEntries.values()) {
-                        dimensionLow = Math.min(dimensionLow, entry.getMBR().low[dim]);
-                        dimensionHigh = Math.max(dimensionHigh, entry.getMBR().high[dim]);
+                        dimensionLow = Math.min(dimensionLow, entry.getMBR().getLow(dim));
+                        dimensionHigh = Math.max(dimensionHigh, entry.getMBR().getHigh(dim));
                     }
 
                     // Prevent division by zero
@@ -1253,13 +1254,13 @@ public abstract class Node implements INode {
                         int entryId = mapEntry.getKey();
                         Region mbr = mapEntry.getValue().getMBR();
 
-                        if (mbr.low[dim] > greatestLowValue) {
-                            greatestLowValue = mbr.low[dim];
+                        if (mbr.getLow(dim) > greatestLowValue) {
+                            greatestLowValue = mbr.getLow(dim);
                             entryWithGreatestLow = entryId;
                         }
 
-                        if (mbr.high[dim] < leastHighValue) {
-                            leastHighValue = mbr.high[dim];
+                        if (mbr.getHigh(dim) < leastHighValue) {
+                            leastHighValue = mbr.getHigh(dim);
                             entryWithLeastHigh = entryId;
                         }
                     }
@@ -1689,7 +1690,7 @@ public abstract class Node implements INode {
     static class RstarSplitEntryComparatorLow implements Comparator<RstarSplitEntry> {
         @Override
         public int compare(RstarSplitEntry o1, RstarSplitEntry o2) {
-            return Double.compare(o1.region.low[o1.sortDim], o2.region.low[o2.sortDim]);
+            return Double.compare(o1.region.getLow(o1.sortDim), o2.region.getLow(o2.sortDim));
         }
     }
 
@@ -1712,7 +1713,7 @@ public abstract class Node implements INode {
     static class RstarSplitEntryComparatorHigh implements Comparator<RstarSplitEntry> {
         @Override
         public int compare(RstarSplitEntry o1, RstarSplitEntry o2) {
-            return Double.compare(o1.region.high[o1.sortDim], o2.region.high[o2.sortDim]);
+            return Double.compare(o1.region.getHigh(o1.sortDim), o2.region.getHigh(o2.sortDim));
         }
     }
 }
