@@ -74,7 +74,7 @@ public class NodeEntry implements Comparable<NodeEntry> {
 
     /**
      * Comparator for NodeEntry objects that can be used for alternative sorting strategies.
-     * Provides flexibility for different ordering requirements beyond the natural ordering.
+     * Testing for TreeSet sorting.
      */
     public static class NodeEntryComparatorMinX implements Comparator<NodeEntry> {
         @Override

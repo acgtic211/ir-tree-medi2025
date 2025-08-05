@@ -32,24 +32,8 @@ public class Cost {
         return irCost + spatialCost; // This is the sum of the individual costs
     }
 
-//    public double getCombinedCost() {
-//        return irCost + spatialCost;
-//    }
-
     @Override
     public String toString() {
         return "Cost [irCost=" + irCost + ", spatialCost=" + spatialCost + ", combinedCost=" + combinedCost + "]";
     }
-
-
-//    public Cost(double irCost, double spatialCost, double totalCost) {
-//        this.irCost = irCost;
-//        this.spatialCost = spatialCost;
-//        this.totalCost = totalCost;
-//    }
-//
-//    @Override
-//    public String toString() {
-//        return "Cost [irCost=" + irCost + ", spatialCost=" + spatialCost + ", totalCost=" + totalCost + "]";
-//    }
 }
