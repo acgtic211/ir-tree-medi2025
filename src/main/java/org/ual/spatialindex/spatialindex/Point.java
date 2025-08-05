@@ -1,7 +1,7 @@
 package org.ual.spatialindex.spatialindex;
 
 public class Point implements IShape, Cloneable {
-    private final double[] coordinates;
+    private double[] coordinates;
 
     public Point(double[] coordinates) {
         if (coordinates == null) {

@@ -8,8 +8,6 @@ public class Region implements IShape {
     private double[] high;
 
     public Region() {
-        this.low = null;
-        this.high = null;
     }
 
     public Region(final double[] lowerBounds, final double[] upperBounds) {
@@ -47,6 +45,15 @@ public class Region implements IShape {
 
         this.high = new double[region.high.length];
         System.arraycopy(region.high, 0, this.high, 0, region.high.length);
+    }
+
+    public Region(int dimension) {
+        if (dimension <= 0) {
+            throw new IllegalArgumentException("Region: dimension must be positive.");
+        }
+
+        this.low = new double[dimension];
+        this.high = new double[dimension];
     }
 
     public static Region recalculateMBR(Region[] mbr, int children) {
