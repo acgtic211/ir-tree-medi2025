@@ -240,9 +240,8 @@ public class BulkLoader {
                 throw new IllegalStateException("Record comparison requires matching sorting dimensions");
             }
 
-            // Calculate centers once instead of repeating the calculation
-            double thisCenter = region.low[sortingDimension] + region.high[sortingDimension];
-            double otherCenter = other.region.low[sortingDimension] + other.region.high[sortingDimension];
+            double thisCenter = region.getLow(sortingDimension) + region.getHigh(sortingDimension);
+            double otherCenter = other.region.getLow(sortingDimension) + other.region.getHigh(sortingDimension);
 
             return Double.compare(thisCenter, otherCenter);
         }

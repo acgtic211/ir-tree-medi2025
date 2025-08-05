@@ -128,6 +128,10 @@ public class Point implements IShape, Cloneable {
         return coordinates[index];
     }
 
+    public int getCoordLength() {
+        return coordinates.length;
+    }
+
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder("(");
