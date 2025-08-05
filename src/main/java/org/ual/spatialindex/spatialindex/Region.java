@@ -3,57 +3,64 @@ package org.ual.spatialindex.spatialindex;
 import java.util.Arrays;
 import java.util.Collection;
 
-public class Region implements IShape
-{
-    public double[] low = null;
-    public double[] high = null;
+public class Region implements IShape {
+    private double[] low;
+    private double[] high;
 
-    public Region()
-    {
+    public Region() {
+        this.low = null;
+        this.high = null;
     }
 
-    public Region(final double[] pLow, final double[] pHigh)
-    {
-        if (pLow.length != pHigh.length) throw new IllegalArgumentException("Region: arguments have different number of dimensions.");
+    public Region(final double[] lowerBounds, final double[] upperBounds) {
+        if (lowerBounds.length != upperBounds.length) {
+            throw new IllegalArgumentException("Region: arguments have different number of dimensions.");
+        }
 
-        low = new double[pLow.length];
-        System.arraycopy(pLow, 0, low, 0, pLow.length);
+        this.low = new double[lowerBounds.length];
+        System.arraycopy(lowerBounds, 0, this.low, 0, lowerBounds.length);
 
-        high = new double[pHigh.length];
-        System.arraycopy(pHigh, 0, high, 0, pHigh.length);
+        this.high = new double[upperBounds.length];
+        System.arraycopy(upperBounds, 0, this.high, 0, upperBounds.length);
     }
 
-    public Region(final Point low, final Point high)
-    {
-        if (low.coords.length != high.coords.length) throw new IllegalArgumentException("Region: arguments have different number of dimensions.");
+    public Region(final Point lowerPoint, final Point upperPoint) {
+        if (lowerPoint.getDimension() != upperPoint.getDimension()) {
+            throw new IllegalArgumentException("Region: arguments have different number of dimensions.");
+        }
 
-        this.low = new double[low.coords.length];
-        System.arraycopy(low.coords, 0, this.low, 0, low.coords.length);
-        this.high = new double[high.coords.length];
-        System.arraycopy(high.coords, 0, this.high, 0, high.coords.length);
+        int dimensions = (int)lowerPoint.getDimension();
+        this.low = new double[dimensions];
+        for (int i = 0; i < dimensions; i++) {
+            this.low[i] = lowerPoint.getCoord(i);
+        }
+
+        this.high = new double[dimensions];
+        for (int i = 0; i < dimensions; i++) {
+            this.high[i] = upperPoint.getCoord(i);
+        }
     }
 
-    public Region(final Region r)
-    {
-        low = new double[r.low.length];
-        System.arraycopy(r.low, 0, low, 0, r.low.length);
-        high = new double[r.high.length];
-        System.arraycopy(r.high, 0, high, 0, r.high.length);
+    public Region(final Region region) {
+        this.low = new double[region.low.length];
+        System.arraycopy(region.low, 0, this.low, 0, region.low.length);
+
+        this.high = new double[region.high.length];
+        System.arraycopy(region.high, 0, this.high, 0, region.high.length);
     }
 
-    // TODO NEW
     public static Region recalculateMBR(Region[] mbr, int children) {
         if (mbr == null || mbr.length == 0 || children <= 0) {
             throw new IllegalArgumentException("Invalid input: mbr array is empty or children is non-positive.");
         }
 
         int dimensions = mbr[0].low.length;
-        double[] low = new double[dimensions];
-        double[] high = new double[dimensions];
+        double[] lowerBounds = new double[dimensions];
+        double[] upperBounds = new double[dimensions];
 
-        // Initialize low and high arrays
-        Arrays.fill(low, Double.POSITIVE_INFINITY);
-        Arrays.fill(high, Double.NEGATIVE_INFINITY);
+        // Initialize bounds arrays
+        Arrays.fill(lowerBounds, Double.POSITIVE_INFINITY);
+        Arrays.fill(upperBounds, Double.NEGATIVE_INFINITY);
 
         // Calculate the MBR
         for (int i = 0; i < children; i++) {
@@ -61,12 +68,12 @@ public class Region implements IShape
             double[] currentHigh = mbr[i].high;
 
             for (int dim = 0; dim < dimensions; dim++) {
-                low[dim] = Math.min(low[dim], currentLow[dim]);
-                high[dim] = Math.max(high[dim], currentHigh[dim]);
+                lowerBounds[dim] = Math.min(lowerBounds[dim], currentLow[dim]);
+                upperBounds[dim] = Math.max(upperBounds[dim], currentHigh[dim]);
             }
         }
 
-        return new Region(low, high);
+        return new Region(lowerBounds, upperBounds);
     }
 
     public static Region recalculateMBR(Collection<Region> nodeEntriesMBRs) {
@@ -76,12 +83,12 @@ public class Region implements IShape
 
         Region firstRegion = nodeEntriesMBRs.iterator().next();
         int dimensions = firstRegion.low.length;
-        double[] low = new double[dimensions];
-        double[] high = new double[dimensions];
+        double[] lowerBounds = new double[dimensions];
+        double[] upperBounds = new double[dimensions];
 
-        // Initialize low and high arrays
-        Arrays.fill(low, Double.POSITIVE_INFINITY);
-        Arrays.fill(high, Double.NEGATIVE_INFINITY);
+        // Initialize bounds arrays
+        Arrays.fill(lowerBounds, Double.POSITIVE_INFINITY);
+        Arrays.fill(upperBounds, Double.NEGATIVE_INFINITY);
 
         // Calculate the MBR
         for (Region region : nodeEntriesMBRs) {
@@ -89,12 +96,12 @@ public class Region implements IShape
             double[] currentHigh = region.high;
 
             for (int dim = 0; dim < dimensions; dim++) {
-                low[dim] = Math.min(low[dim], currentLow[dim]);
-                high[dim] = Math.max(high[dim], currentHigh[dim]);
+                lowerBounds[dim] = Math.min(lowerBounds[dim], currentLow[dim]);
+                upperBounds[dim] = Math.max(upperBounds[dim], currentHigh[dim]);
             }
         }
 
-        return new Region(low, high);
+        return new Region(lowerBounds, upperBounds);
     }
 
 
@@ -108,262 +115,245 @@ public class Region implements IShape
             throw new IllegalArgumentException("Epsilon must be non-negative.");
         }
 
-        double[] newLow = new double[low.length];
-        double[] newHigh = new double[high.length];
+        int dimensions = low.length;
+        double[] newLow = new double[dimensions];
+        double[] newHigh = new double[dimensions];
 
-        for (int cIndex = 0; cIndex < low.length; cIndex++) {
-            newLow[cIndex] = low[cIndex] - epsilon;
-            newHigh[cIndex] = high[cIndex] + epsilon;
+        for (int dim = 0; dim < dimensions; dim++) {
+            newLow[dim] = low[dim] - epsilon;
+            newHigh[dim] = high[dim] + epsilon;
         }
 
         return new Region(newLow, newHigh);
     }
 
-    public boolean equals(Object o)
-    {
-        if (o instanceof Region)
-        {
-            Region r = (Region) o;
-
-            if (r.low.length != low.length) return false;
-
-            for (int cIndex = 0; cIndex < low.length; cIndex++)
-            {
-                if (low[cIndex] < r.low[cIndex] - SpatialIndex.EPSILON || low[cIndex] > r.low[cIndex] + SpatialIndex.EPSILON ||
-                        high[cIndex] < r.high[cIndex] - SpatialIndex.EPSILON || high[cIndex] > r.high[cIndex] + SpatialIndex.EPSILON)
-                    return false;
-            }
-            return true;
+    @Override
+    public boolean equals(Object obj) {
+        if (!(obj instanceof Region)) {
+            return false;
         }
-        return false;
+
+        Region other = (Region) obj;
+        if (other.low.length != low.length) {
+            return false;
+        }
+
+        for (int dim = 0; dim < low.length; dim++) {
+            if (low[dim] < other.low[dim] - SpatialIndex.EPSILON ||
+                    low[dim] > other.low[dim] + SpatialIndex.EPSILON ||
+                    high[dim] < other.high[dim] - SpatialIndex.EPSILON ||
+                    high[dim] > other.high[dim] + SpatialIndex.EPSILON) {
+                return false;
+            }
+        }
+        return true;
     }
 
     //
     // Cloneable interface
     //
 
+    @Override
     public Region clone() {
         return new Region(low, high);
     }
 
     //
-    // IShape interface
+    // IShape interface implementation
     //
 
-    public boolean intersects(final IShape s)
-    {
-        if (s instanceof Region) return intersects((Region) s);
-
-        if (s instanceof Point) return contains((Point) s);
-
-        throw new IllegalStateException("intersects: Not implemented yet!");
+    @Override
+    public boolean intersects(final IShape shape) {
+        if (shape instanceof Region) return intersects((Region) shape);
+        if (shape instanceof Point) return contains((Point) shape);
+        throw new IllegalStateException("intersects: Not implemented for this shape type!");
     }
 
-    public boolean contains(final IShape s)
-    {
-        if (s instanceof Region) return contains((Region) s);
-
-        if (s instanceof Point) return contains((Point) s);
-
-        throw new IllegalStateException("contains: Not implemented yet!");
+    @Override
+    public boolean contains(final IShape shape) {
+        if (shape instanceof Region) return contains((Region) shape);
+        if (shape instanceof Point) return contains((Point) shape);
+        throw new IllegalStateException("contains: Not implemented for this shape type!");
     }
 
-    public boolean touches(final IShape s)
-    {
-        if (s instanceof Region) return touches((Region) s);
-
-        if (s instanceof Point) return touches((Point) s);
-
-        throw new IllegalStateException("touches: Not implemented yet!");
+    @Override
+    public boolean touches(final IShape shape) {
+        if (shape instanceof Region) return touches((Region) shape);
+        if (shape instanceof Point) return touches((Point) shape);
+        throw new IllegalStateException("touches: Not implemented for this shape type!");
     }
 
-    public double[] getCenter()
-    {
-        double[] pCoords = new double[low.length];
-
-        for (int cIndex = 0; cIndex < low.length; cIndex++)
-        {
-            pCoords[cIndex] = (low[cIndex] + high[cIndex]) / 2.0;
+    @Override
+    public double[] getCenter() {
+        double[] centerCoordinates = new double[low.length];
+        for (int dim = 0; dim < low.length; dim++) {
+            centerCoordinates[dim] = (low[dim] + high[dim]) / 2.0;
         }
-
-        return pCoords;
+        return centerCoordinates;
     }
 
-    public long getDimension()
-    {
+    @Override
+    public long getDimension() {
         return low.length;
     }
 
-    public Region getMBR()
-    {
+    @Override
+    public Region getMBR() {
         return new Region(low, high);
     }
 
-    public double getArea()
-    {
+    @Override
+    public double getArea() {
         double area = 1.0;
+        for (int dim = 0; dim < low.length; dim++) {
+            area *= high[dim] - low[dim];
+        }
+        return area;
+    }
 
-        for (int cIndex = 0; cIndex < low.length; cIndex++)
-        {
-            area *= high[cIndex] - low[cIndex];
+    @Override
+    public double getMinimumDistance(final IShape shape) {
+        if (shape instanceof Region) return getMinimumDistance((Region) shape);
+        if (shape instanceof Point) return getMinimumDistance((Point) shape);
+        throw new IllegalStateException("getMinimumDistance: Not implemented for this shape type!");
+    }
+
+    public boolean intersects(final Region region) {
+        if (low.length != region.low.length) {
+            throw new IllegalArgumentException("intersects: Shape has the wrong number of dimensions.");
+        }
+
+        for (int dim = 0; dim < low.length; dim++) {
+            if (low[dim] > region.high[dim] || high[dim] < region.low[dim]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public boolean contains(final Region region) {
+        if (low.length != region.low.length) {
+            throw new IllegalArgumentException("contains: Shape has the wrong number of dimensions.");
+        }
+
+        for (int dim = 0; dim < low.length; dim++) {
+            if (low[dim] > region.low[dim] || high[dim] < region.high[dim]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public boolean touches(final Region region) {
+        if (low.length != region.low.length) {
+            throw new IllegalArgumentException("touches: Shape has the wrong number of dimensions.");
+        }
+
+        for (int dim = 0; dim < low.length; dim++) {
+            if ((low[dim] > region.low[dim] - SpatialIndex.EPSILON && low[dim] < region.low[dim] + SpatialIndex.EPSILON) ||
+                    (high[dim] > region.high[dim] - SpatialIndex.EPSILON && high[dim] < region.high[dim] + SpatialIndex.EPSILON)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+
+    public double getMinimumDistance(final Region region) {
+        if (low.length != region.low.length) {
+            throw new IllegalArgumentException("getMinimumDistance: Shape has the wrong number of dimensions.");
+        }
+
+        double distance = 0.0;
+        for (int dim = 0; dim < low.length; dim++) {
+            double dimDistance = 0.0;
+            if (region.high[dim] < low[dim]) {
+                dimDistance = Math.abs(region.high[dim] - low[dim]);
+            } else if (high[dim] < region.low[dim]) {
+                dimDistance = Math.abs(region.low[dim] - high[dim]);
+            }
+            distance += dimDistance * dimDistance;
+        }
+
+        return Math.sqrt(distance);
+    }
+
+    public boolean contains(final Point point) {
+        if (low.length != point.getDimension()) {
+            throw new IllegalArgumentException("contains: Shape has the wrong number of dimensions.");
+        }
+
+        for (int dim = 0; dim < low.length; dim++) {
+            if (low[dim] > point.getCoord(dim) || high[dim] < point.getCoord(dim)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public boolean touches(final Point point) {
+        if (low.length != point.getDimension()) {
+            throw new IllegalArgumentException("touches: Shape has the wrong number of dimensions.");
+        }
+
+        for (int dim = 0; dim < low.length; dim++) {
+            double coord = point.getCoord(dim);
+            if ((low[dim] > coord - SpatialIndex.EPSILON && low[dim] < coord + SpatialIndex.EPSILON) ||
+                    (high[dim] > coord - SpatialIndex.EPSILON && high[dim] < coord + SpatialIndex.EPSILON)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public double getMinimumDistance(final Point point) {
+        if (low.length != point.getDimension()) {
+            throw new IllegalArgumentException("getMinimumDistance: Shape has the wrong number of dimensions.");
+        }
+
+        double distanceSquared = 0.0;
+        for (int dim = 0; dim < low.length; dim++) {
+            double coord = point.getCoord(dim);
+            if (coord < low[dim]) {
+                distanceSquared += Math.pow(low[dim] - coord, 2);
+            } else if (coord > high[dim]) {
+                distanceSquared += Math.pow(coord - high[dim], 2);
+            }
+        }
+
+        return Math.sqrt(distanceSquared);
+    }
+
+    public double getIntersectingArea(final Region region) {
+        if (low.length != region.low.length) {
+            throw new IllegalArgumentException("getIntersectingArea: Shape has the wrong number of dimensions.");
+        }
+
+        // Check for intersection
+        for (int dim = 0; dim < low.length; dim++) {
+            if (low[dim] > region.high[dim] || high[dim] < region.low[dim]) {
+                return 0.0;
+            }
+        }
+
+        double area = 1.0;
+        for (int dim = 0; dim < low.length; dim++) {
+            double minHigh = Math.min(high[dim], region.high[dim]);
+            double maxLow = Math.max(low[dim], region.low[dim]);
+            area *= (minHigh - maxLow);
         }
 
         return area;
     }
 
-    public double getMinimumDistance(final IShape s)
-    {
-        if (s instanceof Region) return getMinimumDistance((Region) s);
-
-        if (s instanceof Point) return getMinimumDistance((Point) s);
-
-        throw new IllegalStateException("getMinimumDistance: Not implemented yet!");
-    }
-
-    public boolean intersects(final Region r)
-    {
-        if (low.length != r.low.length) throw new IllegalArgumentException("intersects: Shape has the wrong number of dimensions.");
-
-        for (int cIndex = 0; cIndex < low.length; cIndex++)
-        {
-            if (low[cIndex] > r.high[cIndex] || high[cIndex] < r.low[cIndex]) return false;
-        }
-        return true;
-    }
-
-    public boolean contains(final Region r)
-    {
-        if (low.length != r.low.length) throw new IllegalArgumentException("contains: Shape has the wrong number of dimensions.");
-
-        for (int cIndex = 0; cIndex < low.length; cIndex++)
-        {
-            if (low[cIndex] > r.low[cIndex] || high[cIndex] < r.high[cIndex]) return false;
-        }
-        return true;
-    }
-
-    public boolean touches(final Region r)
-    {
-        if (low.length != r.low.length) throw new IllegalArgumentException("touches: Shape has the wrong number of dimensions.");
-
-        for (int cIndex = 0; cIndex < low.length; cIndex++)
-        {
-            if ((low[cIndex] > r.low[cIndex] - SpatialIndex.EPSILON && low[cIndex] < r.low[cIndex] + SpatialIndex.EPSILON) ||
-                    (high[cIndex] > r.high[cIndex] - SpatialIndex.EPSILON && high[cIndex] < r.high[cIndex] + SpatialIndex.EPSILON))
-                return true;
-        }
-        return false;
-    }
-
-//    public boolean isBoundry(final Region r) {
-//        for (int dim = 0; dim < r.getDimension(); dim++) {
-//            if (r.low[dim] == low[dim] ||
-//                    r.high[dim] == high[dim]) {
-//                return true;
-//            }
-//        }
-//        return false;
-//    }
-
-    public double getMinimumDistance(final Region r)
-    {
-        if (low.length != r.low.length) throw new IllegalArgumentException("getMinimumDistance: Shape has the wrong number of dimensions.");
-
-        double ret = 0.0;
-
-        for (int cIndex = 0; cIndex < low.length; cIndex++)
-        {
-            double x = 0.0;
-
-            if (r.high[cIndex] < low[cIndex])
-            {
-                x = Math.abs(r.high[cIndex] - low[cIndex]);
-            }
-            else if (high[cIndex] < r.low[cIndex])
-            {
-                x = Math.abs(r.low[cIndex] - high[cIndex]);
-            }
-
-            ret += x * x;
-        }
-
-        return Math.sqrt(ret);
-    }
-
-    public boolean contains(final Point p)
-    {
-        if (low.length != p.coords.length) throw new IllegalArgumentException("contains: Shape has the wrong number of dimensions.");
-
-        for (int cIndex = 0; cIndex < low.length; cIndex++)
-        {
-            if (low[cIndex] > p.coords[cIndex] || high[cIndex] < p.coords[cIndex]) return false;
-        }
-        return true;
-    }
-
-    public boolean touches(final Point p)
-    {
-        if (low.length != p.coords.length) throw new IllegalArgumentException("touches: Shape has the wrong number of dimensions.");
-
-        for (int cIndex = 0; cIndex < low.length; cIndex++)
-        {
-            if ((low[cIndex] > p.coords[cIndex] - SpatialIndex.EPSILON && low[cIndex] < p.coords[cIndex] + SpatialIndex.EPSILON) ||
-                    (high[cIndex] > p.coords[cIndex] - SpatialIndex.EPSILON && high[cIndex] < p.coords[cIndex] + SpatialIndex.EPSILON))
-                return true;
-        }
-        return false;
-    }
-
-    public double getMinimumDistance(final Point p) {
-        if (low.length != p.coords.length) throw new IllegalArgumentException("getMinimumDistance: Shape has the wrong number of dimensions.");
-
-        double ret = 0.0;
-
-        for (int index = 0; index < low.length; index++) {
-            if (p.coords[index] < low[index]) {
-                ret += Math.pow(low[index] - p.coords[index], 2);
-            } else if (p.coords[index] > high[index]) {
-                ret += Math.pow(p.coords[index] - high[index], 2);
-            }
-        }
-
-        return Math.sqrt(ret);
-    }
-
-    public double getIntersectingArea(final Region r)
-    {
-        if (low.length != r.low.length) throw new IllegalArgumentException("getIntersectingArea: Shape has the wrong number of dimensions.");
-
-        int cIndex;
-
-        // check for intersection.
-        // marioh: avoid function call since this is called billions of times.
-        for (cIndex = 0; cIndex < low.length; cIndex++)
-        {
-            if (low[cIndex] > r.high[cIndex] || high[cIndex] < r.low[cIndex]) return 0.0f;
-        }
-
-        double ret = 1.0;
-        double f1, f2;
-
-        for (cIndex = 0; cIndex < low.length; cIndex++)
-        {
-            f1 = Math.max(low[cIndex], r.low[cIndex]);
-            f2 = Math.min(high[cIndex], r.high[cIndex]);
-            ret *= f2 - f1;
-        }
-
-        return ret;
-    }
-
-    public Region getIntersectingRegion(final Region r) {
-        if (low.length != r.low.length) {
-            throw new IllegalArgumentException("Region::getIntersectingRegion: Regions have different number of dimensions.");
+    public Region getIntersectingRegion(final Region region) {
+        if (low.length != region.low.length) {
+            throw new IllegalArgumentException("getIntersectingRegion: Regions have different number of dimensions.");
         }
 
         // Check for intersection
-        for (int cDim = 0; cDim < low.length; ++cDim) {
-            if (low[cDim] > r.high[cDim] || high[cDim] < r.low[cDim]) {
+        for (int dim = 0; dim < low.length; dim++) {
+            if (low[dim] > region.high[dim] || high[dim] < region.low[dim]) {
                 // No intersection, return empty region
                 double[] zeroCoords = new double[low.length];
                 return new Region(zeroCoords, zeroCoords);
@@ -374,99 +364,141 @@ public class Region implements IShape
         double[] newLow = new double[low.length];
         double[] newHigh = new double[low.length];
 
-        for (int cDim = 0; cDim < low.length; ++cDim) {
-            newLow[cDim] = Math.max(low[cDim], r.low[cDim]);
-            newHigh[cDim] = Math.min(high[cDim], r.high[cDim]);
+        for (int dim = 0; dim < low.length; dim++) {
+            newLow[dim] = Math.max(low[dim], region.low[dim]);
+            newHigh[dim] = Math.min(high[dim], region.high[dim]);
         }
 
         return new Region(newLow, newHigh);
     }
 
-    public Region combinedRegion(final Region r)
-    {
-        if (low.length != r.low.length) throw new IllegalArgumentException("combinedRegion: Shape has the wrong number of dimensions.");
-
-        double[] mn = new double[low.length];
-        double[] mx = new double[low.length];
-
-        for (int cIndex = 0; cIndex < low.length; cIndex++)
-        {
-            mn[cIndex] = Math.min(low[cIndex], r.low[cIndex]);
-            mx[cIndex] = Math.max(high[cIndex], r.high[cIndex]);
+    public Region combinedRegion(final Region region) {
+        if (low.length != region.low.length) {
+            throw new IllegalArgumentException("combinedRegion: Shape has the wrong number of dimensions.");
         }
 
-        return new Region(mn, mx);
+        double[] newLow = new double[low.length];
+        double[] newHigh = new double[low.length];
+
+        for (int dim = 0; dim < low.length; dim++) {
+            newLow[dim] = Math.min(low[dim], region.low[dim]);
+            newHigh[dim] = Math.max(high[dim], region.high[dim]);
+        }
+
+        return new Region(newLow, newHigh);
     }
 
-    public static Region combinedRegion(Region[] pRegions)
-    {
-        double[] mn = new double[pRegions[0].low.length];
-        double[] mx = new double[pRegions[0].low.length];
+    public static Region combinedRegion(Region[] regions) {
+        if (regions == null || regions.length == 0) {
+            throw new IllegalArgumentException("combinedRegion: Input array is empty or null.");
+        }
 
-        for (int cDim = 0; cDim < pRegions[0].low.length; cDim++)
-        {
-            mn[cDim] = Double.POSITIVE_INFINITY;
-            mx[cDim] = Double.NEGATIVE_INFINITY;
+        int dimensions = regions[0].low.length;
+        double[] newLow = new double[dimensions];
+        double[] newHigh = new double[dimensions];
 
-            for (int cIndex = 0; cIndex < pRegions.length; cIndex++)
-            {
-                mn[cDim] = Math.min(mn[cDim], pRegions[cIndex].low[cDim]);
-                mx[cDim] = Math.max(mx[cDim], pRegions[cIndex].high[cDim]);
+        for (int dim = 0; dim < dimensions; dim++) {
+            newLow[dim] = Double.POSITIVE_INFINITY;
+            newHigh[dim] = Double.NEGATIVE_INFINITY;
+
+            for (Region region : regions) {
+                newLow[dim] = Math.min(newLow[dim], region.low[dim]);
+                newHigh[dim] = Math.max(newHigh[dim], region.high[dim]);
             }
         }
 
-        return new Region(mn, mx);
+        return new Region(newLow, newHigh);
     }
 
     // Modifies the first argument to include the second.
-    public static void combinedRegion(Region pToModify, final Region pConst)
-    {
-        if (pToModify.low.length != pConst.low.length) throw new IllegalArgumentException("combineRegion: Shape has the wrong number of dimensions.");
+    public static void combinedRegion(Region regionToModify, final Region constantRegion) {
+        if (regionToModify.low.length != constantRegion.low.length) {
+            throw new IllegalArgumentException("combinedRegion: Shape has the wrong number of dimensions.");
+        }
 
-        for (int cIndex = 0; cIndex < pToModify.low.length; cIndex++)
-        {
-            pToModify.low[cIndex] = Math.min(pToModify.low[cIndex], pConst.low[cIndex]);
-            pToModify.high[cIndex] = Math.max(pToModify.high[cIndex], pConst.high[cIndex]);
+        for (int dim = 0; dim < regionToModify.low.length; dim++) {
+            regionToModify.low[dim] = Math.min(regionToModify.low[dim], constantRegion.low[dim]);
+            regionToModify.high[dim] = Math.max(regionToModify.high[dim], constantRegion.high[dim]);
         }
     }
 
-    // Returns the margin of a region. It is calcuated as the sum of  2^(d-1) * width in each dimension.
-    public double getMargin()
-    {
-        double mul = Math.pow(2.0, (low.length) - 1.0);
+    // Returns the margin of a region. It is calculated as the sum of 2^(d-1) * width in each dimension.
+    public double getMargin() {
+        double multiplier = Math.pow(2.0, (low.length) - 1.0);
         double margin = 0.0;
 
-        for (int cIndex = 0; cIndex < low.length; cIndex++)
-        {
-            margin += (high[cIndex] - low[cIndex]) * mul;
+        for (int dim = 0; dim < low.length; dim++) {
+            margin += (high[dim] - low[dim]) * multiplier;
         }
 
         return margin;
     }
 
-    public double getLow(int index) throws IndexOutOfBoundsException
-    {
-        if (index >= low.length) throw new IndexOutOfBoundsException("" + index);
+    public double getLow(int index) throws IndexOutOfBoundsException {
+        if (index >= low.length) {
+            throw new IndexOutOfBoundsException("Index " + index + " is out of bounds for dimension " + low.length);
+        }
         return low[index];
     }
 
-    public double getHigh(int index) throws IndexOutOfBoundsException
-    {
-        if (index >= low.length) throw new IndexOutOfBoundsException("" + index);
+    public double getHigh(int index) throws IndexOutOfBoundsException {
+        if (index >= low.length) {
+            throw new IndexOutOfBoundsException("Index " + index + " is out of bounds for dimension " + high.length);
+        }
         return high[index];
     }
 
-    public String toString()
-    {
-        String s = "";
+    public void setLow(double[] lowValues) {
+        if (lowValues.length != low.length) {
+            throw new IllegalArgumentException("setLow: Input array has different number of dimensions.");
+        }
+        System.arraycopy(lowValues, 0, this.low, 0, lowValues.length);
+    }
 
-        for (int cIndex = 0; cIndex < low.length; cIndex++) s += low[cIndex] + " ";
+    public void setLow(int dim, double minLow) {
+        if (dim >= low.length) {
+            throw new IndexOutOfBoundsException("Index " + dim + " is out of bounds for dimension " + low.length);
+        }
+        this.low[dim] = minLow;
+    }
 
-        s += ": ";
+    public void setHigh(int dim, double maxHigh) {
+        if (dim >= high.length) {
+            throw new IndexOutOfBoundsException("Index " + dim + " is out of bounds for dimension " + high.length);
+        }
+        this.high[dim] = maxHigh;
+    }
 
-        for (int cIndex = 0; cIndex < high.length; cIndex++) s += high[cIndex] + " ";
+    public void setHigh(double[] highValues) {
+        if (highValues.length != high.length) {
+            throw new IllegalArgumentException("setHigh: Input array has different number of dimensions.");
+        }
+        System.arraycopy(highValues, 0, this.high, 0, highValues.length);
+    }
 
-        return s;
+    @Override
+    public String toString() {
+        StringBuilder sb = new StringBuilder();
+
+        // Append lower bounds
+        for (int dim = 0; dim < low.length; dim++) {
+            sb.append(low[dim]);
+            if (dim < low.length - 1) {
+                sb.append(" ");
+            }
+        }
+
+        sb.append(" : ");
+
+        // Append upper bounds
+        for (int dim = 0; dim < high.length; dim++) {
+            sb.append(high[dim]);
+            if (dim < high.length - 1) {
+                sb.append(" ");
+            }
+        }
+
+        return sb.toString();
     }
 
     public double getMinX() {
@@ -510,4 +542,6 @@ public class Region implements IShape
         }
         return (low[1] + high[1]) / 2.0;
     }
+
+
 }
