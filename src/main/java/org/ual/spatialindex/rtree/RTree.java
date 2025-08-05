@@ -440,12 +440,16 @@ public class RTree extends AbstractRTree {
      * @see #dimension The number of dimensions in this RTree instance
      */
     private void initializeInfiniteRegion() {
-        infiniteRegion.low = new double[dimension];
-        infiniteRegion.high = new double[dimension];
+        double[] lowValues = new double[dimension];
+        double[] highValues = new double[dimension];
+
         for (int dim = 0; dim < dimension; dim++) {
-            infiniteRegion.low[dim] = Double.POSITIVE_INFINITY;
-            infiniteRegion.high[dim] = Double.NEGATIVE_INFINITY;
+            lowValues[dim] = Double.POSITIVE_INFINITY;
+            highValues[dim] = Double.NEGATIVE_INFINITY;
         }
+
+        infiniteRegion.setLow(lowValues);
+        infiniteRegion.setHigh(highValues);
     }
 
 
