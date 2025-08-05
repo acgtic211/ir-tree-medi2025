@@ -949,7 +949,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                                                              ThresholdPolicy thresholdPolicy,
                                                              JoinStrategy joinStrategy, SimilarityType similarityType) {
         // Initialize priority queue for best-first traversal
-        PriorityQueue<NNEntryPair> queue = new PriorityQueue<>(new NNEntryPairComparator());
+        PriorityQueue<NNEntryPair> queue = new PriorityQueue<>(new NNEntryPairComparatorCombinedCost());
         queue.add(new NNEntryPair(new RtreeEntry(rootID, false), new RtreeEntry(rootID, false), Double.MIN_VALUE, Double.MAX_VALUE, Double.MIN_VALUE));
 
         // Track results and threshold
