@@ -40,8 +40,9 @@ public class RtreeEntry implements IEntry {
     }
 
     public static boolean checkOverlap(double[] min, double[] max, RtreeEntry e) {
+        Region region = e.getShape().getMBR();
         for (int i = 0; i < min.length; i++) {
-            if (min[i] > e.getShape().getMBR().high[i] || max[i] < e.getShape().getMBR().low[i]) {
+            if (min[i] > region.getHigh(i) || max[i] < region.getLow(i)) {
                 return false;
             }
         }
