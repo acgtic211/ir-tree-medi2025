@@ -14,8 +14,6 @@ public class NNEntryComparatorMinDistance implements Comparator<NNEntry> {
 //    }
     @Override
     public int compare(NNEntry n1, NNEntry n2) {
-        if (n1.getSpatialCost() < n2.getSpatialCost()) return -1;
-        if (n1.getSpatialCost() > n2.getSpatialCost()) return 1;
-        return 0;
+        return Double.compare(n1.getSpatialCost(), n2.getSpatialCost());
     }
 }
