@@ -1,28 +1,35 @@
 package org.ual.spatialindex.spatialindex;
 
 public class Point implements IShape, Cloneable {
-    public double[] coords = null;
+    private final double[] coordinates;
 
-    public Point(double[] pCoords) {
-        coords = new double[pCoords.length];
-        System.arraycopy(pCoords, 0, coords, 0, pCoords.length);
+    public Point(double[] coordinates) {
+        if (coordinates == null) {
+            throw new IllegalArgumentException("Coordinates cannot be null");
+        }
+        this.coordinates = new double[coordinates.length];
+        System.arraycopy(coordinates, 0, this.coordinates, 0, coordinates.length);
     }
 
-    public Point(final Point pt) {
-        coords = new double[pt.coords.length];
-        System.arraycopy(pt.coords, 0, coords, 0, pt.coords.length);
+    public Point(final Point point) {
+        if (point == null) {
+            throw new IllegalArgumentException("Point cannot be null");
+        }
+        this.coordinates = new double[point.coordinates.length];
+        System.arraycopy(point.coordinates, 0, this.coordinates, 0, point.coordinates.length);
     }
 
+    @Override
     public boolean equals(Object o) {
         if (o instanceof Point) {
-            Point pt = (Point) o;
+            Point otherPoint = (Point) o;
 
-            if (pt.coords.length != coords.length)
+            if (otherPoint.coordinates.length != coordinates.length)
                 return false;
 
-            for (int cIndex = 0; cIndex < coords.length; cIndex++) {
-                if (coords[cIndex] < pt.coords[cIndex] - SpatialIndex.EPSILON
-                        || coords[cIndex] > pt.coords[cIndex] + SpatialIndex.EPSILON)
+            for (int dimension = 0; dimension < coordinates.length; dimension++) {
+                if (coordinates[dimension] < otherPoint.coordinates[dimension] - SpatialIndex.EPSILON
+                        || coordinates[dimension] > otherPoint.coordinates[dimension] + SpatialIndex.EPSILON)
                     return false;
             }
 
@@ -36,84 +43,101 @@ public class Point implements IShape, Cloneable {
     // Cloneable interface
     //
 
+    @Override
     public Object clone() {
-        return new Point(coords);
+        return new Point(coordinates);
     }
 
     //
     // IShape interface
     //
 
-    public boolean intersects(final IShape s) {
-        if (s instanceof Region)
-            return ((Region) s).contains(this);
-
+    @Override
+    public boolean intersects(final IShape shape) {
+        if (shape instanceof Region) {
+            return ((Region) shape).contains(this);
+        }
         return false;
     }
 
-    public boolean contains(final IShape s) {
+    @Override
+    public boolean contains(final IShape shape) {
         return false;
     }
 
-    public boolean touches(final IShape s) {
-        if (s instanceof Point && this.equals(s))
+    @Override
+    public boolean touches(final IShape shape) {
+        if (shape instanceof Point && this.equals(shape)) {
             return true;
-
-        if (s instanceof Region)
-            return ((Region) s).touches(this);
-
+        }
+        if (shape instanceof Region) {
+            return ((Region) shape).touches(this);
+        }
         return false;
     }
 
+    @Override
     public double[] getCenter() {
-        double[] pCoords = new double[coords.length];
-        System.arraycopy(coords, 0, pCoords, 0, coords.length);
-        return pCoords;
+        double[] centerCoordinates = new double[coordinates.length];
+        System.arraycopy(coordinates, 0, centerCoordinates, 0, coordinates.length);
+        return centerCoordinates;
     }
 
+    @Override
     public long getDimension() {
-        return coords.length;
+        return coordinates.length;
     }
 
+    @Override
     public Region getMBR() {
-        return new Region(coords, coords);
+        return new Region(coordinates, coordinates);
     }
 
+    @Override
     public double getArea() {
         return 0.0;
     }
 
-    public double getMinimumDistance(final IShape s) {
-        if (s instanceof Region)
-            return ((Region) s).getMinimumDistance(this);
-
-        if (s instanceof Point)
-            return getMinimumDistance((Point) s);
-
+    @Override
+    public double getMinimumDistance(final IShape shape) {
+        if (shape instanceof Region) {
+            return ((Region) shape).getMinimumDistance(this);
+        }
+        if (shape instanceof Point) {
+            return getMinimumDistance((Point) shape);
+        }
         throw new IllegalStateException("getMinimumDistance: Not implemented yet!");
     }
 
-    double getMinimumDistance(final Point p) {
-        if (coords.length != p.coords.length)
+    double getMinimumDistance(final Point point) {
+        if (coordinates.length != point.coordinates.length) {
             throw new IllegalArgumentException("getMinimumDistance: Shape has the wrong number of dimensions.");
-
-        double ret = 0.0f;
-
-        for (int cIndex = 0; cIndex < coords.length; cIndex++) {
-            ret += Math.pow(coords[cIndex] - p.coords[cIndex], 2.0);
         }
 
-        return Math.sqrt(ret);
+        double sumOfSquaredDifferences = 0.0;
+        for (int i = 0; i < coordinates.length; i++) {
+            sumOfSquaredDifferences += Math.pow(coordinates[i] - point.coordinates[i], 2.0);
+        }
+        return Math.sqrt(sumOfSquaredDifferences);
     }
 
     public double getCoord(int index) throws IndexOutOfBoundsException {
-        if (index >= coords.length)
-            throw new IndexOutOfBoundsException("" + index);
-        return coords[index];
+        if (index >= coordinates.length) {
+            throw new IndexOutOfBoundsException("Index " + index + " out of bounds for dimension " + coordinates.length);
+        }
+        return coordinates[index];
     }
 
     @Override
     public String toString() {
-        return "(" + (int) coords[0] + ", " + (int) coords[1] + ")";
+        StringBuilder sb = new StringBuilder("(");
+        for (int i = 0; i < coordinates.length; i++) {
+            sb.append((int) coordinates[i]);
+            if (i < coordinates.length - 1) {
+                sb.append(", ");
+            }
+        }
+        sb.append(")");
+        return sb.toString();
     }
 }
