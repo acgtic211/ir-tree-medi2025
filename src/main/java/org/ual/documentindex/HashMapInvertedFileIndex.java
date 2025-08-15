@@ -627,7 +627,7 @@ public class HashMapInvertedFileIndex implements IDocumentIndex {
         switch (similarityType) {
             case WEIGHTED_JACCARD:
                 processKeywordsForListWithWeightedJaccardClusterEnhance(invertedList, keywords, keywordWeights, relevancyScores);
-                System.out.println("Resulting relevancy scores: " + relevancyScores);
+                //System.out.println("Resulting relevancy scores: " + relevancyScores);
                 break;
             case COSINE:
                 processKeywordsForListWithCosineSimilarityClusterEnhance(invertedList, keywords, keywordWeights, relevancyScores);
