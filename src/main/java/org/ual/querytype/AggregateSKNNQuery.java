@@ -56,28 +56,29 @@ public class AggregateSKNNQuery extends Query {
     public List<Double> getWeights() {
         List<Double> weights = new ArrayList<>();
         for (Query query : queries) {
-            weights.add(query.weight);
+            weights.add(query.getWeight());
         }
 
         return weights;
     }
 
     @Override
-    public String toString() {//TODO ADD Query toString
+    public String toString() {
         return "AggregateSKNNQueryNew{" +
-                "id=" + id +
-                ", weight=" + weight +
-                ", location=" + location +
-                ", keywords=" + keywords +
-                ", keywordWeights=" + keywordWeights +
+                "id=" + getId() +
+                ", weight=" + getWeight() +
+                ", location=" + getLocation() +
+                ", keywords=" + getKeywords() +
+                ", keywordWeights=" + getKeywordWeights() +
+                ", queries=" + queries +
                 '}';
     }
 
 
 
     public static class Result extends QueryResult implements Comparable<Result>{
-        public List<Integer> queryIds;
-        public Cost aggregateCost;
+        private List<Integer> queryIds;
+        private Cost aggregateCost;
 
 //        public Result(int id, int minDistance) {
 //            super(id, minDistance);
@@ -102,6 +103,18 @@ public class AggregateSKNNQuery extends Query {
             this.queryIds = minimumCostQueryIds;
         }
 
+        public int getId() {
+            return id;
+        }
+
+        public List<Integer> getQueryIds() {
+            return queryIds;
+        }
+
+        public Cost getAggregateCost() {
+            return aggregateCost;
+        }
+
         @Override
         public int compareTo(Result other) {
             if (this.aggregateCost.getCombinedCost() < other.aggregateCost.getCombinedCost())
@@ -115,6 +128,15 @@ public class AggregateSKNNQuery extends Query {
                     return 1;
                 return 0;
             }
+        }
+
+        @Override
+        public String toString() {
+            return "AggregateSKNNQuery.Result{" +
+                    "id=" + id +
+                    ", aggregateCost=" + aggregateCost +
+                    ", queryIds=" + queryIds +
+                    '}';
         }
     }
 

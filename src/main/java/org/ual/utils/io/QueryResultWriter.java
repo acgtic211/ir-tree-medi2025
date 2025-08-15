@@ -20,10 +20,10 @@ public class QueryResultWriter {
         stringBuilder.append("Query ").append(queryCount).append("\n");
         for (AggregateSKNNQuery.Result result : results) {
             // Fix for NullPointer Reference
-            if (result.queryIds != null) {
-                stringBuilder.append(String.format("ID: %d COST: %.3f QRY_IDs: %s\n", result.id, result.aggregateCost.getCombinedCost(), result.queryIds));
+            if (result.getQueryIds() != null) {
+                stringBuilder.append(String.format("ID: %d COST: %.3f QRY_IDs: %s\n", result.getId(), result.getAggregateCost().getCombinedCost(), result.getQueryIds()));
             } else {
-                stringBuilder.append(String.format("ID: %d COST: %.3f\n", result.id, result.aggregateCost.getCombinedCost()));
+                stringBuilder.append(String.format("ID: %d COST: %.3f\n", result.getId(), result.getAggregateCost().getCombinedCost()));
             }
         }
         queryCount++;
@@ -34,7 +34,7 @@ public class QueryResultWriter {
     public void writeSKNNResult(List<SKNNQuery.Result> results) {
         stringBuilder.append("Query ").append(queryCount).append("\n");
         for (SKNNQuery.Result result : results) {
-            stringBuilder.append(String.format("ID: %d - MinDist: %.3f - Cost: %.3f\n", result.id, result.minDistance, result.cost));
+            stringBuilder.append(String.format("ID: %d - MinDist: %.3f - Cost: %.3f\n", result.getId(), result.getSpatialCost(), result.getSpatialCost()));
         }
         queryCount++;
         stringBuilder.append("\n");

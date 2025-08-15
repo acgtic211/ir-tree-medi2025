@@ -6,11 +6,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class Query {
-    public int id;
-    public double weight;
-    public Point location;
-    public List<Integer> keywords;
-    public List<Double> keywordWeights;
+    private int id;
+    private double weight;
+    private Point location;
+    private List<Integer> keywords;
+    private List<Double> keywordWeights;
 
     //TEST
     QueryResult result;
@@ -66,6 +66,57 @@ public class Query {
     }
 
 
+    //=============================================================
+    //================ Getters and Setters ========================
+    //=============================================================
+
+    public int getId() {
+        return id;
+    }
+
+    public void setId(int id) {
+        this.id = id;
+    }
+
+    public double getWeight() {
+        return weight;
+    }
+
+    public void setWeight(double weight) {
+        this.weight = weight;
+    }
+
+    public Point getLocation() {
+        return location;
+    }
+
+    public void setLocation(Point location) {
+        this.location = location;
+    }
+
+    public List<Integer> getKeywords() {
+        return keywords;
+    }
+
+    public void setKeywords(List<Integer> keywords) {
+        this.keywords = keywords != null ? new ArrayList<>(keywords) : new ArrayList<>();
+    }
+
+    public List<Double> getKeywordWeights() {
+        return keywordWeights;
+    }
+
+    public void setKeywordWeights(List<Double> keywordWeights) {
+        this.keywordWeights = keywordWeights != null ? new ArrayList<>(keywordWeights) : new ArrayList<>();
+    }
+
+    public QueryResult getResult() {
+        return result;
+    }
+
+    public void setResult(QueryResult result) {
+        this.result = result;
+    }
 
     @Override
     public String toString() {

@@ -53,20 +53,34 @@ public class StatisticsLogic {
     }
 
     /**
-     * WARNING!: DO NOT USE inbetween time measures. In introduce a 500ms delay.
-     * Get the memory used by the JVM after garbage collection
-     * @return the memory used by the JVM after garbage collection
-     */
+      * Get the memory used by the JVM after forcing garbage collection.
+      * WARNING: This method introduces a 500ms delay due to multiple GC cycles.
+      * Do not use between time measurements as it will affect the results.
+      * @return the memory used by the JVM after garbage collection
+      */
     public static long getClearedMem() {
-        for (int i = 0; i < 5; i++) {
+        long previousMemory = Long.MAX_VALUE;
+        long currentMemory = getMemUsed();
+
+        for (int i = 0; i < 5 && currentMemory < previousMemory; i++) {
+            previousMemory = currentMemory;
+
             System.gc();
+            System.runFinalization();
+
             try {
                 Thread.sleep(100);
             } catch (InterruptedException e) {
                 logger.error("Fail to clean memory", e);
+                Thread.currentThread().interrupt();
+                break;
             }
+
+            currentMemory = getMemUsed();
         }
-        return getMemUsed();
+
+        //return getMemUsed();
+        return currentMemory;
     }
 
     /**
@@ -179,6 +193,7 @@ public class StatisticsLogic {
             writeData(metricsDirectoryPath, qryType.getKey(), "TopK", qryType.getValue().topks, writeCSV);
             writeData(metricsDirectoryPath, qryType.getKey(), "SpatialDistance", qryType.getValue().spatialDistance, writeCSV);
             writeData(metricsDirectoryPath, qryType.getKey(), "TextualSimilarity", qryType.getValue().textualSimilarity, writeCSV);
+            writeData(metricsDirectoryPath, qryType.getKey(), "CombinedST", qryType.getValue().combinedST, writeCSV);
         }
     }
 

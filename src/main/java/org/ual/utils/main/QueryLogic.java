@@ -139,6 +139,10 @@ public class QueryLogic {
         this.textualSimilarityDefault = textualSimilarityDefault;
     }
 
+    // TODO - Add methods to set number of queries no adpapt queries to big datasets
+    public void setNumberOfQueries(int numberOfQueries) {
+        this.numberOfQueries = numberOfQueries;
+    }
 
 
     public void processAggregateQuery(AggregateQueryType[] aggregateQueryTypes, ArrayList<QueryType> queryTypes, IAggregator aggregator) {
@@ -237,12 +241,15 @@ public class QueryLogic {
 
             for (AggregateSKNNQuery q : gnnkQueries) {
                 List<AggregateSKNNQuery.Result> results = queryExecutor.apply(q);
+                logger.info("GnnK query: {} with {}", q, results.size());
+                System.out.println("GnnK results: " + results.toString());
                 costAccumulator.add(results);
                 if (writeQueriesToDisk) {
                     resultWriter.writeAggregateSKNNResult(results);
-                    resultWriter.writeLineSeparator();
+                    //resultWriter.writeLineSeparator();
                 }
             }
+            if (writeQueriesToDisk) resultWriter.writeLineSeparator();
         } else { // SGNNK variants
             List<AggregateSKNNQuery> sgnnkQueries = queryGenerator.generateSGNNKQuery(numberOfQueries, groupSize, mPercentage, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage, aggregator);
             for (AggregateSKNNQuery q : sgnnkQueries) {
@@ -251,6 +258,7 @@ public class QueryLogic {
                             ? qry -> tree.sgnnk(IndexLogic.textualIndex, qry, topk)
                             : qry -> tree.sgnnkBaseline(IndexLogic.textualIndex, qry, topk);
                     List<AggregateSKNNQuery.Result> results = queryExecutor.apply(q);
+                    logger.info("Sgnnk query: {} with {}", q, results.size());
                     costAccumulator.add(results);
                     if (writeQueriesToDisk) {
                         resultWriter.writeAggregateSKNNResult(results);
@@ -270,6 +278,7 @@ public class QueryLogic {
                     while (q.subGroupSize <= q.groupSize) {
                         if (writeQueriesToDisk) resultWriter.write("Size " + q.subGroupSize, true);
                         List<AggregateSKNNQuery.Result> results = tree.sgnnk(IndexLogic.textualIndex, q, topk);
+                        logger.info("Sgnnk query: {} with {}", q, results.size());
                         costAccumulator.add(results);
                         if (writeQueriesToDisk) resultWriter.writeAggregateSKNNResult(results);
                         q.subGroupSize++;
@@ -381,6 +390,7 @@ public class QueryLogic {
             List<SKNNQuery> brskQueries = queryGenerator.generateBooleanRangeQueries(numberOfQueries, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);
             for (SKNNQuery q : brskQueries) {
                 List<SKNNQuery.Result> results = tree.booleanRangeQuery(IndexLogic.textualIndex, q, radius);
+                logger.info("Range query: {} with {}", q, results.size());
                 if (writeQueriesToDisk) {
                     resultWriter.writeSKNNResult(results);
                 }
@@ -492,6 +502,7 @@ public class QueryLogic {
 
         for (SKNNQuery q : queries) {
             List<SKNNQuery.Result> results = queryExecutor.apply(q, topk);
+            logger.info("Knn query: {} with {}", q, results.size());
             if (writeQueriesToDisk) {
                 resultWriter.writeSKNNResult(results);
             }
@@ -584,6 +595,16 @@ public class QueryLogic {
                             queryStats.alphas.add(qryData);
                         }
                         break;
+                    case Combined:
+                        for (int combinedIndex = 0; combinedIndex < spatialDistances.length && combinedIndex < textualSimilarities.length; combinedIndex++) {
+                            float spatialDistance = spatialDistances[combinedIndex];
+                            float textualSimilarity = textualSimilarities[combinedIndex];
+                            qryData = evaluateJoinQuery(joinQry, qryType, numberOfKeywordsDefault, querySpaceAreaPercentageDefault, keywordSpaceSizePercentageDefault, textualSimilarity, spatialDistance, alphaDefault);
+                            //qryData.value = String.format("Spatial: %.2f, Textual: %.2f", spatialDistance, textualSimilarity);
+                            qryData.value = String.format("%.3f / %.2f", spatialDistance, textualSimilarity);
+                            queryStats.combinedST.add(qryData);
+                        }
+                        break;
                     default:
                         logger.warn("Unsupported query type: {}", qryType);
                         break;
@@ -613,21 +634,22 @@ public class QueryLogic {
 
         if (joinQueryType == JoinQueryType.STSJ) {
             //List<SKJoinQuery> queries = queryGenerator.generateJoinSKQueries(numberOfQueries, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);
-            List<SKJoinQuery> queries = queryGenerator.generateJoinSKQueries(1, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);
+            List<SKJoinQuery> queries = queryGenerator.generateJoinSKQueries(numberOfQueries, numberOfKeywords, querySpaceAreaPercentage, keywordSpacePercentage);  // numberOfQueries = 1
             for (SKJoinQuery q : queries) {
                 // TODO TEMP FIX
                 // Best first and no threshold adjustment
                 //List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryBestFirst(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, AbstractIRTree.ThresholdAdjustment.STRICT);
 
                 // Best first with plain sweep and no threshold adjustment
-                List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryBestFirst(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, ThresholdPolicy.STRICT, JoinStrategy.PLANE_SWEEP, SimilarityType.WEIGHTED_JACCARD);
+                //List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryBestFirst(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, ThresholdPolicy.STRICT, JoinStrategy.PLANE_SWEEP, SimilarityType.WEIGHTED_JACCARD);
 
                 // Recursive with no threshold adjustment
-                //List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryRecursive(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, AbstractIRTree.ThresholdAdjustment.STRICT, AbstractIRTree.JoinStrategy.NONE);
+                //List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryRecursive(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, ThresholdPolicy.STRICT, JoinStrategy.DEFAULT, SimilarityType.WEIGHTED_JACCARD);
 
                 // Recursive with plain sweep and no threshold adjustment
-                //List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryRecursive(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, AbstractIRTree.ThresholdAdjustment.STRICT, AbstractIRTree.JoinStrategy.PLANE_SWEEP);
-                logger.info("Join query: {} with {} results (RPS)", q, resultsRPS.size());
+                List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryRecursive(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, ThresholdPolicy.STRICT, JoinStrategy.PLANE_SWEEP, SimilarityType.WEIGHTED_JACCARD);
+                logger.info("Join query: {} results (RPS)", resultsRPS.size());
+                //logger.info("Join query: {} with {} results (RPS)", q, resultsRPS.size());
 
 
 
@@ -694,7 +716,7 @@ public class QueryLogic {
 
         void add(List<AggregateSKNNQuery.Result> results) {
             if (results != null && !results.isEmpty()) {
-                Cost cost = results.get(0).aggregateCost;
+                Cost cost = results.get(0).getAggregateCost();
                 if (cost != null) {
                     this.totalCost += cost.getCombinedCost();
                     this.spatialCost += cost.getSpatialCost();
@@ -705,7 +727,7 @@ public class QueryLogic {
     }
 
     public enum QueryType {
-        GroupSize, Percentage, NumberOfKeywords, SpaceAreaPercentage, KeywordSpaceSizePercentage, TopK, Alpha, Radius, SpatialDistance, TextualSimilarity, Defaults
+        GroupSize, Percentage, NumberOfKeywords, SpaceAreaPercentage, KeywordSpaceSizePercentage, TopK, Alpha, Radius, SpatialDistance, TextualSimilarity, Combined, Defaults
     }
 
     public enum AggregateQueryType {

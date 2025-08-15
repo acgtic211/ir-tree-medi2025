@@ -176,7 +176,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                     candidateResults.add(new AggregateSKNNQuery.Result(entryId, aggregateCost));
                     candidateResults.poll();
                     assert candidateResults.peek() != null;
-                    pruningThreshold = candidateResults.peek().aggregateCost.getCombinedCost();
+                    pruningThreshold = candidateResults.peek().getAggregateCost().getCombinedCost();
                 } else {  // Non-leaf node - add to search queue for further processing
                     // Only add if cost doesn't exceed current threshold
                     if (aggregateCost.getCombinedCost() <= pruningThreshold) {
@@ -270,8 +270,8 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                 for (int i = 0; i < sgnnkQuery.subGroupSize; i++) {
                     int queryIndex = sortedQueryIndices.get(i);
                     selectedQueryCosts.add(queryCostsForChild.get(queryIndex));
-                    selectedQueryIds.add(sgnnkQuery.queries.get(queryIndex).id);
-                    selectedQueryWeights.add(sgnnkQuery.queries.get(queryIndex).weight);
+                    selectedQueryIds.add(sgnnkQuery.queries.get(queryIndex).getId());
+                    selectedQueryWeights.add(sgnnkQuery.queries.get(queryIndex).getWeight());
                 }
 
                 // Calculate aggregate cost for the selected subgroup
@@ -282,7 +282,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                     candidateResults.add(new AggregateSKNNQuery.Result(childId, aggregateCost, selectedQueryIds));
                     candidateResults.poll();
                     assert candidateResults.peek() != null;
-                    pruningThreshold = candidateResults.peek().aggregateCost.getCombinedCost();
+                    pruningThreshold = candidateResults.peek().getAggregateCost().getCombinedCost();
                 } else {  // Non-leaf node - add to search queue for further processing
                     searchQueue.addFirst(new NNEntry(new RtreeEntry(childId, false), selectedQueryIds, aggregateCost));
                 }
@@ -333,7 +333,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
         if (gnnkQuery.queries != null && !gnnkQuery.queries.isEmpty()) {
             allQueryIds = new ArrayList<>(gnnkQuery.queries.size());
             for (Query query : gnnkQuery.queries) {
-                allQueryIds.add(query.id);
+                allQueryIds.add(query.getId());
             }
         }
 
@@ -492,8 +492,8 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                     for (int i = 0; i < subGroupSize; i++) {
                         int queryIndex = queryIndices.get(i);
                         selectedCosts.add(queryCosts.get(queryIndex));
-                        selectedQueryIds.add(sgnnkQuery.queries.get(queryIndex).id);
-                        selectedWeights.add(sgnnkQuery.queries.get(queryIndex).weight);
+                        selectedQueryIds.add(sgnnkQuery.queries.get(queryIndex).getId());
+                        selectedWeights.add(sgnnkQuery.queries.get(queryIndex).getWeight());
                     }
 
                     // Calculate aggregate cost for this subgroup
@@ -569,7 +569,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                 // Check if this node could improve any subgroup's results
                 for (int i = 0; i < currentEntry.queryComponentCosts.size(); i++) {
                     int subgroupSize = i + sgnnkQuery.subGroupSize;
-                    double pruningThreshold = subgroupResults.get(subgroupSize).peek().aggregateCost.getCombinedCost();
+                    double pruningThreshold = subgroupResults.get(subgroupSize).peek().getAggregateCost().getCombinedCost();
 
                     if (currentEntry.queryComponentCosts.get(i).getCombinedCost() < pruningThreshold) {
                         shouldPruneNode = false;
@@ -608,7 +608,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                 for (int i = 0; i < sgnnkQuery.groupSize; i++) {
                     int queryIndex = sortedQueryIndices.get(i);
                     selectedQueryCosts.add(queryCosts.get(queryIndex));
-                    selectedQueryIds.add(sgnnkQuery.queries.get(queryIndex).id);
+                    selectedQueryIds.add(sgnnkQuery.queries.get(queryIndex).getId());
                 }
 
                 // Initialize aggregator and accumulate first (subGroupSize-1) queries
@@ -616,7 +616,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                 for (int i = 0; i < sgnnkQuery.subGroupSize - 1; i++) {
                     int queryIndex = sortedQueryIndices.get(i);
                     sgnnkQuery.aggregator.accumulate(selectedQueryCosts.get(i),
-                            sgnnkQuery.queries.get(queryIndex).weight);
+                            sgnnkQuery.queries.get(queryIndex).getWeight());
                 }
 
                 // Track variables for node traversal decisions
@@ -629,7 +629,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                     // Add one more query to the aggregation
                     int queryIndex = sortedQueryIndices.get(i);
                     sgnnkQuery.aggregator.accumulate(selectedQueryCosts.get(i),
-                            sgnnkQuery.queries.get(queryIndex).weight);
+                            sgnnkQuery.queries.get(queryIndex).getWeight());
 
                     // Get the current subgroup's aggregate cost
                     Cost aggregateCost = sgnnkQuery.aggregator.getAccumulatedValue();
@@ -642,7 +642,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
 
                     // Check if this result improves the current top-k
                     assert subgroupQueue.peek() != null;
-                    if (aggregateCost.getCombinedCost() < subgroupQueue.peek().aggregateCost.getCombinedCost()) {
+                    if (aggregateCost.getCombinedCost() < subgroupQueue.peek().getAggregateCost().getCombinedCost()) {
                         shouldPrune = false;
 
                         // If at leaf level, add the POI to results
@@ -712,7 +712,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
             if (currentRtreeEntry.isLeafEntry) {
                 // This is a data entry (POI)
                 // Skip if distance exceeds search radius
-                if (radius < currentEntry.getSpatialCost()) {
+                if (currentEntry.getSpatialCost() > radius) {
                     break; // All remaining entries will be farther away
                 }
 
@@ -726,7 +726,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                 // Get keyword filter for all children of this node
                 HashMap<Integer, Integer> keywordMatchCounts = invertedFile.booleanFilter(
                         node.getIdentifier(),
-                        (ArrayList<Integer>) query.keywords
+                        (ArrayList<Integer>) query.getKeywords()
                 );
 
                 // Process each child entry in the node using TreeMap
@@ -736,7 +736,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
 
                     // Check if child matches all keywords
                     Integer matchCount = keywordMatchCounts.get(childId);
-                    if (matchCount == null || matchCount < query.keywords.size()) {
+                    if (matchCount == null || matchCount < query.getKeywords().size()) {
                         continue; // Skip nodes that don't contain all keywords
                     }
 
@@ -745,8 +745,11 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                     RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
 
                     // Calculate minimum distance to child node and add to queue
-                    double minDistance = nodeEntry.getMBR().getMinimumDistance(query.location);
-                    searchQueue.add(new NNEntry(childEntry, minDistance));
+                    double minDistance = nodeEntry.getMBR().getMinimumDistance(query.getLocation());
+                    // Only add to queue if within search radius
+                    if (minDistance <= radius) {
+                        searchQueue.add(new NNEntry(childEntry, minDistance));
+                    }
                 }
             }
         }
@@ -769,6 +772,59 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
      * @return List of results sorted by ascending distance
      */
     @Override
+//    public List<SKNNQuery.Result> booleanKnnQuery(IDocumentIndex invertedFile, SKNNQuery query, int topk) {
+//        // Priority queue for best-first traversal based on minimum distance
+//        PriorityQueue<NNEntry> queue = new PriorityQueue<>(new NNEntryComparatorMinDistance());
+//
+//        // Start search from root node
+//        queue.add(new NNEntry(new RtreeEntry(rootID, false), 0.0));
+//        List<SKNNQuery.Result> results = new ArrayList<>();
+//
+//        while (!queue.isEmpty() && results.size() < topk) {
+//            NNEntry current = queue.poll();
+//            RtreeEntry rtreeEntry = (RtreeEntry) current.entry;
+//
+//            if (rtreeEntry.isLeafEntry) {
+//                // This is a data object - add to results
+//                results.add(new SKNNQuery.Result(current.entry.getIdentifier(), current.getSpatialCost()));
+//            } else {
+//                // Process internal node
+//                Node node = readNode(rtreeEntry.getIdentifier());
+//                numOfVisitedNodes++;
+//
+//                // Get keyword filter for all children of this node
+//                HashMap<Integer, Integer> filter = invertedFile.booleanFilter(
+//                        node.getIdentifier(),
+//                        (ArrayList<Integer>) query.getKeywords()
+//                );
+//
+//                // Process each child of the current node
+//                for (Map.Entry<Integer, NodeEntry> entry : node.getNodeEntries().entrySet()) {
+//                    int childId = entry.getKey();
+//                    NodeEntry nodeEntry = entry.getValue();
+//
+//                    // Check if child contains all keywords
+//                    Integer matchCount = filter.get(childId);
+//                    if (matchCount == null || matchCount < query.getKeywords().size()) {
+//                        continue; // Skip nodes that don't contain all keywords
+//                    }
+//
+//                    // Create appropriate entry based on node level
+//                    boolean isLeafEntry = node.getLevel() == 0;
+//                    RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
+//
+//                    // Calculate minimum distance to child node and add to queue
+//                    double minDistance = nodeEntry.getMBR().getMinimumDistance(query.getLocation());
+//                    queue.add(new NNEntry(childEntry, minDistance));
+//                }
+//            }
+//        }
+//
+//        // Sort results by increasing distance
+//        Collections.sort(results);
+//        return results;
+//    }
+
     public List<SKNNQuery.Result> booleanKnnQuery(IDocumentIndex invertedFile, SKNNQuery query, int topk) {
         // Priority queue for best-first traversal based on minimum distance
         PriorityQueue<NNEntry> queue = new PriorityQueue<>(new NNEntryComparatorMinDistance());
@@ -776,14 +832,26 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
         // Start search from root node
         queue.add(new NNEntry(new RtreeEntry(rootID, false), 0.0));
         List<SKNNQuery.Result> results = new ArrayList<>();
+        double kthDistance = Double.MAX_VALUE;
 
-        while (!queue.isEmpty() && results.size() < topk) {
+        while (!queue.isEmpty()) {
             NNEntry current = queue.poll();
             RtreeEntry rtreeEntry = (RtreeEntry) current.entry;
+
+            // Early termination: if current entry distance is >= kth distance and we have k results
+            if (results.size() >= topk && current.getSpatialCost() >= kthDistance) {
+                break;
+            }
 
             if (rtreeEntry.isLeafEntry) {
                 // This is a data object - add to results
                 results.add(new SKNNQuery.Result(current.entry.getIdentifier(), current.getSpatialCost()));
+
+                // Update kth distance when we have enough results
+                if (results.size() == topk) {
+                    Collections.sort(results);
+                    kthDistance = results.get(topk - 1).getSpatialCost();
+                }
             } else {
                 // Process internal node
                 Node node = readNode(rtreeEntry.getIdentifier());
@@ -792,7 +860,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                 // Get keyword filter for all children of this node
                 HashMap<Integer, Integer> filter = invertedFile.booleanFilter(
                         node.getIdentifier(),
-                        (ArrayList<Integer>) query.keywords
+                        (ArrayList<Integer>) query.getKeywords()
                 );
 
                 // Process each child of the current node
@@ -802,24 +870,27 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
 
                     // Check if child contains all keywords
                     Integer matchCount = filter.get(childId);
-                    if (matchCount == null || matchCount < query.keywords.size()) {
+                    if (matchCount == null || matchCount < query.getKeywords().size()) {
                         continue; // Skip nodes that don't contain all keywords
                     }
 
-                    // Create appropriate entry based on node level
-                    boolean isLeafEntry = node.getLevel() == 0;
-                    RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
+                    // Calculate minimum distance to child node
+                    double minDistance = nodeEntry.getMBR().getMinimumDistance(query.getLocation());
 
-                    // Calculate minimum distance to child node and add to queue
-                    double minDistance = nodeEntry.getMBR().getMinimumDistance(query.location);
-                    queue.add(new NNEntry(childEntry, minDistance));
+                    // Only add to queue if it could potentially improve results
+                    if (results.size() < topk || minDistance < kthDistance) {
+                        // Create appropriate entry based on node level
+                        boolean isLeafEntry = node.getLevel() == 0;
+                        RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
+                        queue.add(new NNEntry(childEntry, minDistance));
+                    }
                 }
             }
         }
 
-        // Sort results by increasing distance
+        // Sort final results by increasing distance and return only top-k
         Collections.sort(results);
-        return results;
+        return results.size() > topk ? results.subList(0, topk) : results;
     }
 
 
@@ -840,16 +911,89 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
      * @return List of results sorted by ascending combined cost (best matches first)
      */
     @Override
-    public List<SKNNQuery.Result> topkKnnQuery(IDocumentIndex invertedFile, SKNNQuery query, int topk) {
-        // Initialize priority queue for best-first traversal
-        PriorityQueue<NNEntry> queue = new PriorityQueue<>(new NNEntryComparatorMinDistance());
-        // Start search from root node
-        queue.add(new NNEntry(new RtreeEntry(rootID, false), 0.0));
+//    public List<SKNNQuery.Result> topkKnnQuery(IDocumentIndex invertedFile, SKNNQuery query, int topk) {
+//        // Initialize priority queue for best-first traversal
+//        PriorityQueue<NNEntry> queue = new PriorityQueue<>(new NNEntryComparatorMinDistance());
+//        // Start search from root node
+//        queue.add(new NNEntry(new RtreeEntry(rootID, false), 0.0));
+//
+//        // Track results and current distance threshold
+//        List<SKNNQuery.Result> results = new ArrayList<>();
+//        int resultsFound = 0;
+//        double distanceThreshold = Double.MAX_VALUE;
+//
+//        while (!queue.isEmpty() && results.size() < topk) {
+//            NNEntry currentEntry = queue.poll();
+//            RtreeEntry rtreeEntry = (RtreeEntry) currentEntry.entry;
+//
+//            numOfVisitedNodes++;
+//
+//            if (rtreeEntry.isLeafEntry) {
+//                // This is a data object (POI)
+//                // Early termination check - either we have enough results or distance exceeds threshold
+//                if (resultsFound >= topk || currentEntry.getSpatialCost() > distanceThreshold) {
+//                    break;
+//                }
+//
+//                // Add to results and update threshold
+//                results.add(new SKNNQuery.Result(
+//                        rtreeEntry.getIdentifier(),
+//                        currentEntry.getIrCost(),
+//                        currentEntry.getSpatialCost()
+//                ));
+//                resultsFound++;
+//                distanceThreshold = currentEntry.getSpatialCost();
+//            } else {
+//                // Process internal node
+//                Node node = readNode(rtreeEntry.getIdentifier());
+//
+//                // Load inverted file for current node
+//                //invertedFile.load(node.getIdentifier());
+//
+//                // Get keyword relevance scores for all children
+//                HashMap<Integer, Double> relevanceScores = (numberOfClusters != 0)
+//                        ? invertedFile.rankingSumClusterEnhance(node.getIdentifier(), query.getKeywords(), query.getKeywordWeights())
+//                        : invertedFile.rankingSum(node.getIdentifier(), (ArrayList<Integer>) query.getKeywords(), query.getKeywordWeights());
+//
+//                // Process each child node
+//                for (Map.Entry<Integer, NodeEntry> entry : node.getNodeEntries().entrySet()) {
+//                    int childId = entry.getKey();
+//                    NodeEntry nodeEntry = entry.getValue();
+//
+//                    // Skip if no IR score available (no textual relevance)
+//                    Double irScore = relevanceScores.get(childId);
+//                    if (irScore == null) {
+//                        continue;
+//                    }
+//
+//                    // Create entry based on node level
+//                    boolean isLeafEntry = node.getLevel() == 0;
+//                    RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
+//
+//                    // Calculate combined score using both spatial and textual measures
+//                    double spatialDistance = nodeEntry.getMBR().getMinimumDistance(query.getLocation());
+//                    double combinedScore = combinedScore(spatialDistance, irScore);
+//
+//                    // Add to queue for further processing
+//                    queue.add(new NNEntry(childEntry, combinedScore));
+//                }
+//            }
+//        }
+//
+//        // Sort results by combined score (best first)
+//        Collections.sort(results);
+//        return results;
+//    }
 
-        // Track results and current distance threshold
+
+    public List<SKNNQuery.Result> topkKnnQuery(IDocumentIndex invertedFile, SKNNQuery query, int topk) {
+        // Initialize priority queue for best-first traversal based on combined score
+        PriorityQueue<NNEntry> queue = new PriorityQueue<>(Comparator.comparingDouble(e -> e.cost.getCombinedCost()));
+        // Start search from root node
+        queue.add(new NNEntry(new RtreeEntry(rootID, false), new Cost(0.0, 0.0, 0.0)));
+
         List<SKNNQuery.Result> results = new ArrayList<>();
-        int resultsFound = 0;
-        double distanceThreshold = Double.MAX_VALUE;
+        double combinedThreshold = Double.MAX_VALUE;
 
         while (!queue.isEmpty() && results.size() < topk) {
             NNEntry currentEntry = queue.poll();
@@ -857,32 +1001,32 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
 
             numOfVisitedNodes++;
 
-            if (rtreeEntry.isLeafEntry) {
-                // This is a data object (POI)
-                // Early termination check - either we have enough results or distance exceeds threshold
-                if (resultsFound >= topk || currentEntry.getSpatialCost() > distanceThreshold) {
-                    break;
-                }
+            // Early termination if current entry exceeds threshold and we have enough results
+            if (results.size() >= topk && currentEntry.cost.getCombinedCost() >= combinedThreshold) {
+                break;
+            }
 
-                // Add to results and update threshold
+            if (rtreeEntry.isLeafEntry) {
+                // This is a data object (POI) - add to results
                 results.add(new SKNNQuery.Result(
                         rtreeEntry.getIdentifier(),
-                        currentEntry.getIrCost(),
-                        currentEntry.getSpatialCost()
+                        currentEntry.cost.getCombinedCost(),
+                        currentEntry.cost.getSpatialCost()
                 ));
-                resultsFound++;
-                distanceThreshold = currentEntry.getSpatialCost();
+
+                // Update threshold when we have k results
+                if (results.size() == topk) {
+                    Collections.sort(results);
+                    combinedThreshold = results.get(topk - 1).getCombinedCost();
+                }
             } else {
                 // Process internal node
                 Node node = readNode(rtreeEntry.getIdentifier());
 
-                // Load inverted file for current node
-                //invertedFile.load(node.getIdentifier());
-
                 // Get keyword relevance scores for all children
                 HashMap<Integer, Double> relevanceScores = (numberOfClusters != 0)
-                        ? invertedFile.rankingSumClusterEnhance(node.getIdentifier(), query.keywords, query.keywordWeights)
-                        : invertedFile.rankingSum(node.getIdentifier(), (ArrayList<Integer>) query.keywords, query.keywordWeights);
+                        ? invertedFile.rankingSumClusterEnhance(node.getIdentifier(), query.getKeywords(), query.getKeywordWeights())
+                        : invertedFile.rankingSum(node.getIdentifier(), (ArrayList<Integer>) query.getKeywords(), query.getKeywordWeights());
 
                 // Process each child node
                 for (Map.Entry<Integer, NodeEntry> entry : node.getNodeEntries().entrySet()) {
@@ -895,23 +1039,26 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                         continue;
                     }
 
-                    // Create entry based on node level
-                    boolean isLeafEntry = node.getLevel() == 0;
-                    RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
-
                     // Calculate combined score using both spatial and textual measures
-                    double spatialDistance = nodeEntry.getMBR().getMinimumDistance(query.location);
+                    double spatialDistance = nodeEntry.getMBR().getMinimumDistance(query.getLocation());
                     double combinedScore = combinedScore(spatialDistance, irScore);
 
-                    // Add to queue for further processing
-                    queue.add(new NNEntry(childEntry, combinedScore));
+                    // Only add to queue if it could potentially improve results
+                    if (results.size() < topk || combinedScore < combinedThreshold) {
+                        // Create entry based on node level
+                        boolean isLeafEntry = node.getLevel() == 0;
+                        RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
+
+                        // Add to queue with proper cost structure
+                        queue.add(new NNEntry(childEntry, new Cost(irScore, spatialDistance, combinedScore)));
+                    }
                 }
             }
         }
 
-        // Sort results by combined score (best first)
+        // Sort final results by combined score (best first) and return only top-k
         Collections.sort(results);
-        return results;
+        return results.size() > topk ? results.subList(0, topk) : results;
     }
 
 
@@ -997,11 +1144,11 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                     // Calculate textual similarity bounds for the pair of nodes
                     if (numberOfClusters > 0) {
                         relevanceScores = invertedFile.calculateTextualRelevancyClusterEnhance(
-                                nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType);
+                                nodeX.getIdentifier(), nodeY.getIdentifier(), query.getKeywords(), query.getKeywordWeights(), similarityType);
                     } else {
                         // Use standard relevance calculation
                         relevanceScores = invertedFile.calculateTextualRelevancy(
-                                nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType);
+                                nodeX.getIdentifier(), nodeY.getIdentifier(), query.getKeywords(), query.getKeywordWeights(), similarityType);
                     }
 
                     // Early exit if either node has no relevant keywords
@@ -1249,10 +1396,10 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
         if (textualThreshold > 0) {
             if (numberOfClusters > 0) {
                 relevanceScores = invertedFile.calculateTextualRelevancyClusterEnhance(
-                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType);
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.getKeywords(), query.getKeywordWeights(), similarityType);
             } else {
                 relevanceScores = invertedFile.calculateTextualRelevancy(
-                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType);
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.getKeywords(), query.getKeywordWeights(), similarityType);
             }
 
             if (relevanceScores == null || relevanceScores.isEmpty()) {
@@ -1348,9 +1495,9 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
         if (textualThreshold > 0) {
             relevanceScores = (numberOfClusters > 0)
                     ? invertedFile.calculateTextualRelevancyClusterEnhance(
-                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType)
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.getKeywords(), query.getKeywordWeights(), similarityType)
                     : invertedFile.calculateTextualRelevancy(
-                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType);
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.getKeywords(), query.getKeywordWeights(), similarityType);
 
             // Early exit if no textual relevance found
             if (relevanceScores == null || relevanceScores.isEmpty()) {
@@ -1452,9 +1599,9 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
         if (textualThreshold > 0) {
             relevanceScores = (numberOfClusters > 0)
                     ? invertedFile.calculateTextualRelevancyClusterEnhance(
-                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType)
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.getKeywords(), query.getKeywordWeights(), similarityType)
                     : invertedFile.calculateTextualRelevancy(
-                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.keywords, query.keywordWeights, similarityType);
+                        nodeX.getIdentifier(), nodeY.getIdentifier(), query.getKeywords(), query.getKeywordWeights(), similarityType);
 
             // Early exit if no textual relevance found
             if (relevanceScores == null || relevanceScores.isEmpty()) {
@@ -1714,8 +1861,8 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
 
                 // Load inverted file and get rankings
                 HashMap<Integer, Double> relevanceScores = (numberOfClusters != 0)
-                        ? invertedFile.rankingSumClusterEnhance(node.getIdentifier(), query.keywords, query.keywordWeights)
-                        : invertedFile.rankingSum(node.getIdentifier(), (ArrayList<Integer>) query.keywords, query.keywordWeights);
+                        ? invertedFile.rankingSumClusterEnhance(node.getIdentifier(), query.getKeywords(), query.getKeywordWeights())
+                        : invertedFile.rankingSum(node.getIdentifier(), (ArrayList<Integer>) query.getKeywords(), query.getKeywordWeights());
 
                 // Process each child node using TreeMap structure
                 for (Map.Entry<Integer, NodeEntry> nodeEntryPair : node.getNodeEntries().entrySet()) {
@@ -1733,7 +1880,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                     RtreeEntry childEntry = new RtreeEntry(childId, isLeafEntry);
 
                     // Calculate combined score using both spatial and textual measures
-                    double spatialDistance = nodeEntry.getMBR().getMinimumDistance(query.location);
+                    double spatialDistance = nodeEntry.getMBR().getMinimumDistance(query.getLocation());
                     double combinedScore = combinedScore(spatialDistance, irScore);
 
                     // Add to queue for further processing
@@ -1786,8 +1933,8 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
         for (Query query : queries) {
             // Get textual similarity scores for current query (indexed by child ID)
             HashMap<Integer, Double> similarities = (numberOfClusters != 0)
-                    ? invertedFile.rankingSumClusterEnhance(node.getIdentifier(), query.keywords, query.keywordWeights)
-                    : invertedFile.rankingSum(node.getIdentifier(), query.keywords, query.keywordWeights);
+                    ? invertedFile.rankingSumClusterEnhance(node.getIdentifier(), query.getKeywords(), query.getKeywordWeights())
+                    : invertedFile.rankingSum(node.getIdentifier(), query.getKeywords(), query.getKeywordWeights());
 
             // Calculate costs for each child
             for (int childIdx = 0; childIdx < numChildren; childIdx++) {
@@ -1798,7 +1945,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                 double irScore = similarities.getOrDefault(childId, 0.0);
 
                 // Calculate spatial distance and combined score
-                double spatialCost = childMBR.getMinimumDistance(query.location);
+                double spatialCost = childMBR.getMinimumDistance(query.getLocation());
                 double combinedCost = combinedScore(spatialCost, irScore);
 
                 // Store results
@@ -1975,7 +2122,7 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
         @Override
         public int compare(AggregateSKNNQuery.Result n1, AggregateSKNNQuery.Result n2) {
             // Compare in reverse order (highest cost first)
-            return Double.compare(n2.aggregateCost.getCombinedCost(), n1.aggregateCost.getCombinedCost());
+            return Double.compare(n2.getAggregateCost().getCombinedCost(), n1.getAggregateCost().getCombinedCost());
         }
     }
 

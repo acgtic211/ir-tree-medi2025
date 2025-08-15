@@ -14,17 +14,67 @@ public class AggregateSKNNQueryGenerator extends QueryGenerator {
         super(seed, parameters);
     }
 
+//    public List<AggregateSKNNQuery> generateGNNKQuery(int numQueries, int groupSize, int numberOfKeywords, double querySpaceAreaPercentage,
+//                                                      double keywordSpaceSizePercentage, IAggregator aggregator) {
+//
+//        resetRandomSeed();   // Force reset of random seed to obtain reproducible results
+//        List<AggregateSKNNQuery> gnnkQueries = new ArrayList<>();
+//
+//        // Calculate QueryID, Weight, X, Y, List<Int> Keywords, List<Double> KeyWeights
+//        for (int gnnk = 0; gnnk < numQueries; gnnk++) {
+//            // Aggregator name
+//            // Group size
+//
+//            double latitudeSpan = (parameters.latitudeEnd - parameters.latitudeStart)
+//                    * Math.sqrt(querySpaceAreaPercentage / 100);
+//            double longitudeSpan = (parameters.longitudeEnd - parameters.longitudeStart)
+//                    * Math.sqrt(querySpaceAreaPercentage / 100);
+//
+//            double centroidLatitude = parameters.latitudeStart +
+//                    RANDOM.nextDouble() * (parameters.latitudeEnd - parameters.latitudeStart);
+//            double centroidLongitude = parameters.longitudeStart +
+//                    RANDOM.nextDouble() * (parameters.longitudeEnd - parameters.longitudeStart);
+//
+//            int keywordSpaceSpan = (int) Math.ceil(parameters.uniqueKeywords * keywordSpaceSizePercentage / 100);
+//            int keywordSpaceMiddle = RANDOM.nextInt(parameters.uniqueKeywords - keywordSpaceSpan + 1);
+//
+//            List<Query> queries = new ArrayList<>();
+//
+//            int[] queryWeights = new int[groupSize];
+//            double queryWeightSum = 0;
+//
+//            for (int i = 0; i < queryWeights.length; i++) {
+//                queryWeights[i] = 1; //+ RANDOM.nextInt(Integer.MAX_VALUE / numberOfQueries);
+//                queryWeightSum += queryWeights[i];
+//            }
+//
+//            for (int i = 0; i < queryWeights.length; i++) {
+//                double queryWeight = queryWeights[i] / queryWeightSum * groupSize;
+//
+//                queries.add(createKWQuery(i, queryWeight, numberOfKeywords, keywordSpaceMiddle, keywordSpaceSpan,
+//                        centroidLatitude, centroidLongitude, latitudeSpan, longitudeSpan, parameters.topkWords));
+//            }
+//
+//            //IAggregator aggregator = AggregatorFactory.getAggregator(aggregator);
+//
+//            //GNNKQuery gnnkQuery = new GNNKQuery(queries, aggregator);
+//            AggregateSKNNQuery gnnkQuery = new AggregateSKNNQuery(gnnk);
+//            gnnkQuery.setGNNKQuery(queries, groupSize, aggregator);
+//            gnnkQueries.add(gnnkQuery);
+//        }
+//        //for(GNNKQuery q : gnnkQueries) System.out.println(q.queries.get(0).location);
+//        return gnnkQueries;
+//
+//    }
+
     public List<AggregateSKNNQuery> generateGNNKQuery(int numQueries, int groupSize, int numberOfKeywords, double querySpaceAreaPercentage,
-                                                      double keywordSpaceSizePercentage, IAggregator aggregator) {
+                                                    double keywordSpaceSizePercentage, IAggregator aggregator) {
 
         resetRandomSeed();   // Force reset of random seed to obtain reproducible results
         List<AggregateSKNNQuery> gnnkQueries = new ArrayList<>();
 
         // Calculate QueryID, Weight, X, Y, List<Int> Keywords, List<Double> KeyWeights
-        for (int gnnk = 0; gnnk < numQueries; gnnk++) {
-            // Aggregator name
-            // Group size
-
+        for (int queryId = 0; queryId < numQueries; queryId++) {
             double latitudeSpan = (parameters.latitudeEnd - parameters.latitudeStart)
                     * Math.sqrt(querySpaceAreaPercentage / 100);
             double longitudeSpan = (parameters.longitudeEnd - parameters.longitudeStart)
@@ -40,31 +90,23 @@ public class AggregateSKNNQueryGenerator extends QueryGenerator {
 
             List<Query> queries = new ArrayList<>();
 
-            int[] queryWeights = new int[groupSize];
-            double queryWeightSum = 0;
+            // Generate individual weighted queries for the group
+            for (int i = 0; i < groupSize; i++) {
+                // Each query in the group has equal weight (1/groupSize)
+                double queryWeight = 1.0 / groupSize;
 
-            for (int i = 0; i < queryWeights.length; i++) {
-                queryWeights[i] = 1; //+ RANDOM.nextInt(Integer.MAX_VALUE / numberOfQueries);
-                queryWeightSum += queryWeights[i];
+                Query query = createKWQuery(i, queryWeight, numberOfKeywords, keywordSpaceMiddle, keywordSpaceSpan,
+                        centroidLatitude, centroidLongitude, latitudeSpan, longitudeSpan, parameters.topkWords);
+                queries.add(query);
             }
 
-            for (int i = 0; i < queryWeights.length; i++) {
-                double queryWeight = queryWeights[i] / queryWeightSum * groupSize;
-
-                queries.add(createKWQuery(i, queryWeight, numberOfKeywords, keywordSpaceMiddle, keywordSpaceSpan,
-                        centroidLatitude, centroidLongitude, latitudeSpan, longitudeSpan, parameters.topkWords));
-            }
-
-            //IAggregator aggregator = AggregatorFactory.getAggregator(aggregator);
-
-            //GNNKQuery gnnkQuery = new GNNKQuery(queries, aggregator);
-            AggregateSKNNQuery gnnkQuery = new AggregateSKNNQuery(gnnk);
+            // Create the aggregate query with proper initialization
+            AggregateSKNNQuery gnnkQuery = new AggregateSKNNQuery(queryId);
             gnnkQuery.setGNNKQuery(queries, groupSize, aggregator);
             gnnkQueries.add(gnnkQuery);
         }
-        //for(GNNKQuery q : gnnkQueries) System.out.println(q.queries.get(0).location);
-        return gnnkQueries;
 
+        return gnnkQueries;
     }
 
     public List<AggregateSKNNQuery> generateSGNNKQuery(int numQueries, int groupSize, double subgroupSize,

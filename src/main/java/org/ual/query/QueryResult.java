@@ -1,7 +1,7 @@
 package org.ual.query;
 
 public abstract class QueryResult /*implements Comparable<QueryResult>*/ {
-    public int id;
+    protected int id;
     //public double cost;
     //public Cost cost;
     //public double minDistance;

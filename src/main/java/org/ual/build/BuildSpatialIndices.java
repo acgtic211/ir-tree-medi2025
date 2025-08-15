@@ -696,9 +696,10 @@ public class BuildSpatialIndices {
         long endTime = System.currentTimeMillis();
         StatisticsLogic.stopMemoryMonitoring();
 
-        StatisticsLogic.rTreePeakMemUsed = (StatisticsLogic.getMaxMemoryUsage() - initMem);
+        long maxMemoryUsage = StatisticsLogic.getMaxMemoryUsage();
+        StatisticsLogic.rTreePeakMemUsed = (maxMemoryUsage - initMem);
         StatisticsLogic.rTreeMemUsed = StatisticsLogic.getClearedMem() - initMem;
-        StatisticsLogic.rTreeJVMPeakMemUsed = StatisticsLogic.getMaxMemoryUsage();
+        StatisticsLogic.rTreeJVMPeakMemUsed = maxMemoryUsage;
         StatisticsLogic.rTreeBuildTime = (endTime - startTime);
     }
 
@@ -709,9 +710,10 @@ public class BuildSpatialIndices {
         long endTime = System.currentTimeMillis();
         StatisticsLogic.stopMemoryMonitoring();
 
-        StatisticsLogic.irTreePeakMemUsed = (StatisticsLogic.getMaxMemoryUsage() - initMem);
+        long maxMemoryUsage = StatisticsLogic.getMaxMemoryUsage();
+        StatisticsLogic.irTreePeakMemUsed = (maxMemoryUsage - initMem);
         StatisticsLogic.irTreeMemUsed = StatisticsLogic.getClearedMem() - initMem;
-        StatisticsLogic.irTreeJVMPeakMemUsed = StatisticsLogic.getMaxMemoryUsage();
+        StatisticsLogic.irTreeJVMPeakMemUsed = maxMemoryUsage;
         StatisticsLogic.irTreeBuildTime = (endTime - startTime);
     }
 

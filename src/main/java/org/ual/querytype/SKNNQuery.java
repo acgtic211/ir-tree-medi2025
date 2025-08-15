@@ -34,42 +34,46 @@ public class SKNNQuery extends Query {
     @Override
     public String toString() {
         return "SKNNQueryNew{" +
-                "id=" + id +
-                ", weight=" + weight +
-                ", location=" + location +
-                ", keywords=" + keywords +
-                ", keywordWeights=" + keywordWeights +
+                "id=" + getId() +
+                ", weight=" + getWeight() +
+                ", location=" + getLocation() +
+                ", keywords=" + getKeywords() +
+                ", keywordWeights=" + getKeywordWeights() +
                 '}';
     }
 
     public static class Result extends QueryResult implements Comparable<Result> {
-        public double minDistance;
-        public double cost;
+        private double spatialCost; // Minimum spatial distance to the nearest object
+        private double combinedCost;
 
-        public Result(int id, double minDistance) {
+        public Result(int id, double spatialCost) {
             super(id);
-            this.minDistance = minDistance;
+            this.spatialCost = spatialCost;
         }
 
-        public Result(int id, double cost, double minDistance) {
+        public Result(int id, double combinedCost, double spatialCost) {
             super(id);
-            this.cost = cost;
-            this.minDistance = minDistance;
+            this.combinedCost = combinedCost;
+            this.spatialCost = spatialCost;
         }
 
-//        public Result(int id, Cost cost, int minDistance) {
-//            super(id, cost, minDistance);
-//        }
-//
-//        public Result(int id, double cost, double minDistance) {
-//            super(id, cost, minDistance);
-//        }
+        public int getId() {
+            return id;
+        }
+
+        public double getSpatialCost() {
+            return spatialCost;
+        }
+
+        public double getCombinedCost() {
+            return combinedCost;
+        }
 
         @Override
         public int compareTo(Result o) {
-            if (this.minDistance < o.minDistance)
+            if (this.spatialCost < o.spatialCost)
                 return -1;
-            else if (this.minDistance > o.minDistance)
+            else if (this.spatialCost > o.spatialCost)
                 return 1;
             else {
                 if (this.id < o.id)
@@ -84,8 +88,8 @@ public class SKNNQuery extends Query {
         public String toString() {
             return "Result{" +
                     "id=" + id +
-                    ", minDistance=" + minDistance +
-                    ", cost=" + cost +
+                    ", minDistance=" + spatialCost +
+                    ", cost=" + combinedCost +
                     '}';
         }
     }

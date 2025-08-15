@@ -93,7 +93,8 @@ public class OldMain {
 
     // Specify aggregate query types to use
     static QueryLogic.AggregateQueryType[] aggregateQueryTypes = {
-            QueryLogic.AggregateQueryType.GNNK };
+            QueryLogic.AggregateQueryType.GNNK,
+            QueryLogic.AggregateQueryType.SGNNK};
 
     // Specify knn query types to use
     static QueryLogic.KnnQueryType[] knnQueryTypes = {
@@ -120,6 +121,7 @@ public class OldMain {
         Radius,
         SpatialDistance,
         TextualSimilarity,
+        CombinedST, // Combined Spatial and Textual
         All
     }
     static QueryParameters selectedQueryParameter;
@@ -145,6 +147,7 @@ public class OldMain {
     static double[] alphas = {0.1, 0.3, 0.5, 0.7, 0.9};
     static double alphaDefault = 0.5;
     static float[] radius = {1f, 2f, 5f, 10f, 20f};
+    //static float[] radius = {1f, 10f, 20f, 40f, 60f, 80f, 100f, 120f};
     //static float[] radius = {1f, 2f, 4f, 6f, 8f, 10f, 12f, 14f, 16f, 18f, 20f, 40f, 60f, 80f, 100f, 120f};
     static float radiusDefault = 10f;
 
@@ -153,8 +156,8 @@ public class OldMain {
     static float[] spatialDistance = {0.001f, 0.005f, 0.01f, 0.05f, 0.1f};
     static float spatialDistanceDefault = 0.01f;
     //static float spatialDistanceDefault = 0.01f;
-    static float[] textualSimilarity = {0.3f, 0.5f, 0.7f, 0.9f};//{0.1f, 0.3f, 0.5f, 0.7f, 0.9f};
-    static float textualSimilarityDefault = 0.1f; //0.5f
+    static float[] textualSimilarity = {0.1f, 0.3f, 0.5f, 0.7f, 0.9f};//{0.1f, 0.3f, 0.5f, 0.7f, 0.9f};
+    static float textualSimilarityDefault = 0.5f; //0.5f
 
     static ResultQueryTotal globalQueryResults;
 
@@ -273,6 +276,13 @@ public class OldMain {
                 globalQueryResults = new ResultQueryTotal("Aggregate");
                 queryLogic.setQueryResults(globalQueryResults);
 
+                if (dataset == Dataset.SPORTS_SET || dataset == Dataset.PARKS_SET) {
+                    // For testing dataset, set number of queries to 1
+                    queryLogic.setNumberOfQueries(1);
+                } else {
+                    queryLogic.setNumberOfQueries(numberOfQueries); // Set number of queries to default
+                }
+
                 // Launch Query parameter Menu
                 ArrayList<QueryLogic.QueryType> queryTypes = new ArrayList<>(7);
                 chooseAggregateQueryTypeMenu(queryTypes);
@@ -282,6 +292,8 @@ public class OldMain {
                     queryLogic.processAggregateQuery(aggregateQueryTypes, queryTypes, selectedAggregator);
                     queryLogic.printStats();
                 }
+
+                queryLogic.setNumberOfQueries(numberOfQueries); // Set number of queries to default
             }
 
 
@@ -334,6 +346,7 @@ public class OldMain {
                 // Result set
                 globalQueryResults = new ResultQueryTotal("JOIN");
                 queryLogic.setQueryResults(globalQueryResults);
+                queryLogic.setNumberOfQueries(1); // Set number of queries to 1 for JOIN queries
 
                 // Launch Query Menu
                 ArrayList<QueryLogic.QueryType> queryTypes = new ArrayList<>(7);
@@ -344,6 +357,7 @@ public class OldMain {
                     queryLogic.processJoinQuery(joinQueryTypes, queryTypes);
                     queryLogic.printStats();
                 }
+                queryLogic.setNumberOfQueries(numberOfQueries); // Reset number of queries to default for other query types
             }
 
 
@@ -800,9 +814,10 @@ public class OldMain {
         System.out.println("\t3 - Keyword Space Size Percentage");
         System.out.println("\t4 - Spatial Distance");
         System.out.println("\t5 - Textual Similarity");
-        System.out.println("\t6 - Alpha");
+        System.out.println("\t6 - Combined Spatio-Textual Similarity");
+        System.out.println("\t7 - Alpha");
         System.out.println("\t");
-        System.out.println("\t7 - Run All Queries");
+        System.out.println("\t8 - Run All Queries");
         System.out.println("\t");
         System.out.println("\t0 - Quit");
         System.out.println("-------------------------\n");
@@ -835,10 +850,14 @@ public class OldMain {
                 selectedQueryParameter = QueryParameters.TextualSimilarity;
                 break;
             case 6:
+                queryTypes.add(QueryLogic.QueryType.Combined);
+                selectedQueryParameter = QueryParameters.CombinedST;
+                break;
+            case 7:
                 queryTypes.add(QueryLogic.QueryType.Alpha);
                 selectedQueryParameter = QueryParameters.Alpha;
                 break;
-            case 7:
+            case 8:
                 queryTypes.add(QueryLogic.QueryType.NumberOfKeywords);
                 queryTypes.add(QueryLogic.QueryType.SpaceAreaPercentage);
                 queryTypes.add(QueryLogic.QueryType.KeywordSpaceSizePercentage);
