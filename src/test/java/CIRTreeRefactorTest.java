@@ -216,8 +216,8 @@ public class CIRTreeRefactorTest {
                 "Both index implementations should return the same number of results.");
 
         // Compare document IDs from both result sets
-        Set<Integer> hashMapIds = hashMapResults.stream().map(r -> r.id).collect(Collectors.toSet());
-        Set<Integer> arrayListIds = arrayListResults.stream().map(r -> r.id).collect(Collectors.toSet());
+        Set<Integer> hashMapIds = hashMapResults.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
+        Set<Integer> arrayListIds = arrayListResults.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
         assertEquals(hashMapIds, arrayListIds, "Both index implementations should return the same document IDs.");
     }
 
@@ -228,7 +228,7 @@ public class CIRTreeRefactorTest {
         float largeRadius = 100.0f;
 
         List<SKNNQuery.Result> results1 = tree.booleanRangeQuery(documentIndex, sknnQuery1, largeRadius);
-        Set<Integer> foundDocIds1 = results1.stream().map(result -> result.id).collect(Collectors.toSet());
+        Set<Integer> foundDocIds1 = results1.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
         // Corrected expected documents for keyword 101
         Set<Integer> expectedDocIds1 = new HashSet<Integer>(Arrays.asList(1, 3, 5, 7));
         assertEquals(expectedDocIds1.size(), foundDocIds1.size(), "BooleanRangeQuery Test 1: Mismatch in number of documents found for keyword 101.");
@@ -238,7 +238,7 @@ public class CIRTreeRefactorTest {
         ArrayList<Integer> keywords102 = new ArrayList<Integer>(Collections.singletonList(102));
         SKNNQuery sknnQuery2 = new SKNNQuery(2, queryPointInRegion, keywords102);
         List<SKNNQuery.Result> results2 = tree.booleanRangeQuery(documentIndex, sknnQuery2, largeRadius);
-        Set<Integer> foundDocIds2 = results2.stream().map(result -> result.id).collect(Collectors.toSet());
+        Set<Integer> foundDocIds2 = results2.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
         // Documents containing 102: Doc 1 (10,20), Doc 2 (15,25), Doc 6 (25,15)
         // All are within largeRadius of (10,20)
         Set<Integer> expectedDocIds2 = new HashSet<Integer>(Arrays.asList(1, 2, 6));
@@ -272,12 +272,12 @@ public class CIRTreeRefactorTest {
         List<SKNNQuery.Result> results = tree.booleanKnnQuery(documentIndex, sknnQuery, topk);
         assertNotNull(results);
         assertEquals(topk, results.size(), "BooleanKnnQuery: Should find k results for keyword 101, k=1.");
-        assertEquals(1, results.get(0).id, "BooleanKnnQuery: Expected doc1 to be the closest for keyword 101 from (10,20).");
+        assertEquals(1, results.get(0).getId(), "BooleanKnnQuery: Expected doc1 to be the closest for keyword 101 from (10,20).");
 
         topk = 2;
         results = tree.booleanKnnQuery(documentIndex, sknnQuery, topk);
         assertEquals(topk, results.size(), "BooleanKnnQuery: Should find k results for keyword 101, k=2.");
-        Set<Integer> foundIds = results.stream().map(result -> result.id).collect(Collectors.toSet());
+        Set<Integer> foundIds = results.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
         assertTrue(foundIds.containsAll(Arrays.asList(1, 3)), "BooleanKnnQuery: Expected doc1 and doc3 for top 2 with keyword 101.");
 
         ArrayList<Integer> keywords102 = new ArrayList<Integer>(Collections.singletonList(102));
@@ -288,12 +288,12 @@ public class CIRTreeRefactorTest {
         // Doc 6: (25,15), terms: 102, 107. Dist to (10,20) is sqrt(15^2+(-5)^2) = sqrt(225+25) = sqrt(250) approx 15.81
         results = tree.booleanKnnQuery(documentIndex, sknnQuery102, topk);
         assertEquals(topk, results.size(), "BooleanKnnQuery: Should find k results for keyword 102, k=1.");
-        assertEquals(1, results.get(0).id, "BooleanKnnQuery: Expected doc1 to be the closest for keyword 102 from (10,20).");
+        assertEquals(1, results.get(0).getId(), "BooleanKnnQuery: Expected doc1 to be the closest for keyword 102 from (10,20).");
 
         topk = 3; // All docs with keyword 102 are 1, 2, 6
         results = tree.booleanKnnQuery(documentIndex, sknnQuery102, topk);
         assertEquals(topk, results.size(), "BooleanKnnQuery: Should find all 3 results for keyword 102, k=3.");
-        foundIds = results.stream().map(result -> result.id).collect(Collectors.toSet());
+        foundIds = results.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
         assertTrue(foundIds.containsAll(Arrays.asList(1, 2, 6)), "BooleanKnnQuery: Expected doc1, doc2, and doc6 for top 3 with keyword 102.");
 
         ArrayList<Integer> keywords999 = new ArrayList<Integer>(Collections.singletonList(999)); // Non-existent keyword
@@ -338,8 +338,8 @@ public class CIRTreeRefactorTest {
                 // Example: Doc 1 is spatially closest (dist 0) and has keyword 101. It's a strong candidate.
                 // Doc 3 also has 101 and is spatially close.
                 Set<Integer> expectedCandidates = new HashSet<>(Arrays.asList(1, 3, 5, 7)); // Docs with keyword 101
-                assertTrue(expectedCandidates.contains(results.get(0).id),
-                        "TopkKnnQuery: Top result for keyword 101 should be one of the documents containing it. Found: " + results.get(0).id);
+                assertTrue(expectedCandidates.contains(results.get(0).getId()),
+                        "TopkKnnQuery: Top result for keyword 101 should be one of the documents containing it. Found: " + results.get(0).getId());
             }
         } else if (!keyword101Exists) {
             assertTrue(results.isEmpty(), "TopkKnnQuery: Should find no results if keyword 101 does not exist in any document.");
@@ -360,7 +360,7 @@ public class CIRTreeRefactorTest {
         if (keyword105Exists) {
             assertFalse(results.isEmpty(), "TopkKnnQuery: Should find results for keyword 105 if it exists.");
             if (!results.isEmpty()) {
-                assertEquals(4, results.get(0).id, "TopkKnnQuery: If a result is found for keyword 105, it should be doc4.");
+                assertEquals(4, results.get(0).getId(), "TopkKnnQuery: If a result is found for keyword 105, it should be doc4.");
             }
         } else {
             assertTrue(results.isEmpty(), "TopkKnnQuery: Should find no results if keyword 105 does not exist.");
@@ -399,13 +399,13 @@ public class CIRTreeRefactorTest {
             assertFalse(results.isEmpty(), "gNNk query should return results if data and queries exist and topk > 0.");
             if(!results.isEmpty()){
                 AggregateSKNNQuery.Result topResult = results.get(0);
-                assertNotNull(topResult.id, "gNNk: Result ID should not be null.");
-                assertTrue(sampleSpatialObjects.containsKey(topResult.id), "gNNk: Result ID (" + topResult.id + ") should be a valid document ID.");
+                assertNotNull(topResult.getId(), "gNNk: Result ID should not be null.");
+                assertTrue(sampleSpatialObjects.containsKey(topResult.getId()), "gNNk: Result ID (" + topResult.getId() + ") should be a valid document ID.");
 
-                if (topResult.queryIds != null) {
-                    assertEquals(queries.size(), topResult.queryIds.size(), "gNNk: If queryIds is populated, its size should match the number of input queries.");
+                if (topResult.getQueryIds() != null) {
+                    assertEquals(queries.size(), topResult.getQueryIds().size(), "gNNk: If queryIds is populated, its size should match the number of input queries.");
                 } else {
-                    log.warn("gNNk: topResult.queryIds was null for document ID " + topResult.id + ". This was previously an assertion failure.");
+                    log.warn("gNNk: topResult.queryIds was null for document ID " + topResult.getId() + ". This was previously an assertion failure.");
                 }
             }
         } else {
@@ -446,10 +446,10 @@ public class CIRTreeRefactorTest {
             if (!results.isEmpty()) {
                 assertTrue(results.size() <= topk, "sGNNk: Number of results should not exceed topk.");
                 AggregateSKNNQuery.Result topResult = results.get(0);
-                assertNotNull(topResult.queryIds, "sGNNk: Result should have associated query IDs.");
+                assertNotNull(topResult.getQueryIds(), "sGNNk: Result should have associated query IDs.");
                 // The number of query IDs in the result should match the subGroupSize
-                assertEquals(subGroupSize, topResult.queryIds.size(), "sGNNk: Result should be based on the specified subgroup size.");
-                assertTrue(sampleSpatialObjects.containsKey(topResult.id), "sGNNk: Result ID should be a valid document ID.");
+                assertEquals(subGroupSize, topResult.getQueryIds().size(), "sGNNk: Result should be based on the specified subgroup size.");
+                assertTrue(sampleSpatialObjects.containsKey(topResult.getId()), "sGNNk: Result ID should be a valid document ID.");
 
                 // Add more specific assertions
                 // e.g., results.get(0).queryIds should have size 'subGroupSize'
@@ -480,13 +480,13 @@ public class CIRTreeRefactorTest {
             assertFalse(results.isEmpty(), "gNNk baseline query should return results if data and queries exist and topk > 0.");
             if(!results.isEmpty()){
                 AggregateSKNNQuery.Result topResult = results.get(0);
-                assertNotNull(topResult.id, "gNNk Baseline: Result ID should not be null.");
-                assertTrue(sampleSpatialObjects.containsKey(topResult.id), "gNNk Baseline: Result ID (" + topResult.id + ") should be a valid document ID.");
+                assertNotNull(topResult.getId(), "gNNk Baseline: Result ID should not be null.");
+                assertTrue(sampleSpatialObjects.containsKey(topResult.getId()), "gNNk Baseline: Result ID (" + topResult.getId() + ") should be a valid document ID.");
 
-                if (topResult.queryIds != null) {
-                    assertEquals(queries.size(), topResult.queryIds.size(), "gNNk Baseline: If queryIds is populated, its size should match the number of input queries.");
+                if (topResult.getQueryIds() != null) {
+                    assertEquals(queries.size(), topResult.getQueryIds().size(), "gNNk Baseline: If queryIds is populated, its size should match the number of input queries.");
                 } else {
-                    log.warn("gNNk Baseline: topResult.queryIds was null for document ID " + topResult.id + ". This was previously an assertion failure.");
+                    log.warn("gNNk Baseline: topResult.queryIds was null for document ID " + topResult.getId() + ". This was previously an assertion failure.");
                 }
             }
         }
@@ -513,8 +513,8 @@ public class CIRTreeRefactorTest {
         if (topk > 0 && !queries.isEmpty() && sampleSpatialObjects.size() > 0) {
             assertFalse(results.isEmpty(), "sGNNk baseline query should return results if data and queries exist.");
             if(!results.isEmpty()){
-                assertEquals(subGroupSize, results.get(0).queryIds.size(), "sGNNk Baseline: Result should be based on subgroup size.");
-                assertTrue(sampleSpatialObjects.containsKey(results.get(0).id), "sGNNk Baseline: Result ID should be a valid document ID.");
+                assertEquals(subGroupSize, results.get(0).getQueryIds().size(), "sGNNk Baseline: Result should be based on subgroup size.");
+                assertTrue(sampleSpatialObjects.containsKey(results.get(0).getId()), "sGNNk Baseline: Result ID should be a valid document ID.");
             }
         }
     }
@@ -559,10 +559,10 @@ public class CIRTreeRefactorTest {
                     if (!resultsForM.isEmpty()) {
                         assertTrue(resultsForM.size() <= topk, "Number of results for subgroup size " + m + " should not exceed topk.");
                         AggregateSKNNQuery.Result topResult = resultsForM.get(0);
-                        assertNotNull(topResult.id, "Result ID for subgroup size " + m + " should not be null.");
-                        assertTrue(sampleSpatialObjects.containsKey(topResult.id), "Result ID for subgroup " + m + " should be a valid document ID.");
-                        assertNotNull(topResult.queryIds, "Query IDs for subgroup size " + m + " should not be null.");
-                        assertEquals(m, topResult.queryIds.size(), "Number of query IDs for subgroup size " + m + " should match m.");
+                        assertNotNull(topResult.getId(), "Result ID for subgroup size " + m + " should not be null.");
+                        assertTrue(sampleSpatialObjects.containsKey(topResult.getId()), "Result ID for subgroup " + m + " should be a valid document ID.");
+                        assertNotNull(topResult.getQueryIds(), "Query IDs for subgroup size " + m + " should not be null.");
+                        assertEquals(m, topResult.getQueryIds().size(), "Number of query IDs for subgroup size " + m + " should match m.");
                     }
                 }
             }

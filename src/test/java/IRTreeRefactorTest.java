@@ -182,8 +182,8 @@ public class IRTreeRefactorTest {
                 "Both index implementations should return the same number of results.");
 
         // Compare document IDs from both result sets
-        Set<Integer> hashMapIds = hashMapResults.stream().map(r -> r.id).collect(Collectors.toSet());
-        Set<Integer> arrayListIds = arrayListResults.stream().map(r -> r.id).collect(Collectors.toSet());
+        Set<Integer> hashMapIds = hashMapResults.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
+        Set<Integer> arrayListIds = arrayListResults.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
         assertEquals(hashMapIds, arrayListIds, "Both index implementations should return the same document IDs.");
     }
 
@@ -194,7 +194,7 @@ public class IRTreeRefactorTest {
         float largeRadius = 100.0f;
 
         List<SKNNQuery.Result> results1 = tree.booleanRangeQuery(documentIndex, sknnQuery1, largeRadius);
-        Set<Integer> foundDocIds1 = results1.stream().map(result -> result.id).collect(Collectors.toSet());
+        Set<Integer> foundDocIds1 = results1.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
         // Corrected expected documents for keyword 101
         Set<Integer> expectedDocIds1 = new HashSet<Integer>(Arrays.asList(1, 3, 5, 7));
         assertEquals(expectedDocIds1.size(), foundDocIds1.size(), "Test 1: Mismatch in number of documents found for keyword 101.");
@@ -203,7 +203,7 @@ public class IRTreeRefactorTest {
         ArrayList<Integer> keywords102 = new ArrayList<Integer>(Collections.singletonList(102));
         SKNNQuery sknnQuery2 = new SKNNQuery(2, queryPointInRegion, keywords102);
         List<SKNNQuery.Result> results2 = tree.booleanRangeQuery(documentIndex, sknnQuery2, largeRadius);
-        Set<Integer> foundDocIds2 = results2.stream().map(result -> result.id).collect(Collectors.toSet());
+        Set<Integer> foundDocIds2 = results2.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
         // Documents containing 102: Doc 1 (10,20), Doc 2 (15,25), Doc 6 (25,15)
         // All are within largeRadius of (10,20)
         Set<Integer> expectedDocIds2 = new HashSet<Integer>(Arrays.asList(1, 2, 6));
@@ -232,12 +232,12 @@ public class IRTreeRefactorTest {
         List<SKNNQuery.Result> results = tree.booleanKnnQuery(documentIndex, sknnQuery, topk);
         assertNotNull(results);
         assertEquals(topk, results.size(), "Should find k results.");
-        assertEquals(1, results.get(0).id, "Expected doc1 to be the closest for keyword 101 from (10,20).");
+        assertEquals(1, results.get(0).getId(), "Expected doc1 to be the closest for keyword 101 from (10,20).");
 
         topk = 2;
         results = tree.booleanKnnQuery(documentIndex, sknnQuery, topk);
         assertEquals(topk, results.size());
-        Set<Integer> foundIds = results.stream().map(result -> result.id).collect(Collectors.toSet());
+        Set<Integer> foundIds = results.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
         assertTrue(foundIds.containsAll(Arrays.asList(1, 3)), "Expected doc1 and doc3.");
 
         ArrayList<Integer> keywords102 = new ArrayList<Integer>(Collections.singletonList(102));
@@ -245,7 +245,7 @@ public class IRTreeRefactorTest {
         topk = 1;
         results = tree.booleanKnnQuery(documentIndex, sknnQuery102, topk);
         assertEquals(topk, results.size());
-        assertEquals(1, results.get(0).id, "Expected doc1 to be the closest for keyword 102 from (10,20).");
+        assertEquals(1, results.get(0).getId(), "Expected doc1 to be the closest for keyword 102 from (10,20).");
     }
 
     @Test
@@ -262,7 +262,7 @@ public class IRTreeRefactorTest {
             // Further assertions depend on scoring logic and alpha
             // For example, check if the top result is one of the expected documents
             Set<Integer> expectedPossibleIds = new HashSet<Integer>(Arrays.asList(1, 3));
-            assertTrue(expectedPossibleIds.contains(results.get(0).id), "Top result for keyword 101 should be doc1 or doc3.");
+            assertTrue(expectedPossibleIds.contains(results.get(0).getId()), "Top result for keyword 101 should be doc1 or doc3.");
         } else if (sampleSpatialObjects.size() > 0 && documentIndex.getDocumentFrequency(101) > 0) {
             fail("Should find results for topkKnnQuery if matches exist.");
         }
@@ -275,7 +275,7 @@ public class IRTreeRefactorTest {
         // Depending on alpha and scoring, doc4 (id=4) might or might not appear.
         // If it appears, it should be doc4. If not, results list might be empty.
         if (!results.isEmpty()) {
-            assertEquals(4, results.get(0).id, "If a result is found for keyword 105, it should be doc4.");
+            assertEquals(4, results.get(0).getId(), "If a result is found for keyword 105, it should be doc4.");
         }
     }
 
@@ -342,8 +342,8 @@ public class IRTreeRefactorTest {
                 assertTrue(results.size() <= topk);
                 // Add more specific assertions
                 // e.g., results.get(0).queryIds should have size 'subGroupSize'
-                if (results.get(0).queryIds != null) {
-                    assertEquals(subGroupSize, results.get(0).queryIds.size(), "Result should be based on the specified subgroup size.");
+                if (results.get(0).getQueryIds() != null) {
+                    assertEquals(subGroupSize, results.get(0).getQueryIds().size(), "Result should be based on the specified subgroup size.");
                 }
             }
         }
@@ -429,11 +429,11 @@ public class IRTreeRefactorTest {
                     if (!resultsForM.isEmpty()) {
                         assertTrue(resultsForM.size() <= topk);
                         AggregateSKNNQuery.Result topResult = resultsForM.get(0);
-                        assertTrue(sampleSpatialObjects.containsKey(topResult.id));
-                        assertNotNull(topResult.queryIds);
+                        assertTrue(sampleSpatialObjects.containsKey(topResult.getId()));
+                        assertNotNull(topResult.getQueryIds());
                         // The number of query IDs in the result should match the current subgroup size 'm'
                         // if the result object is correctly populated by sgnnkExtended logic.
-                        assertEquals(m, topResult.queryIds.size(), "Number of query IDs should match current subgroup size " + m);
+                        assertEquals(m, topResult.getQueryIds().size(), "Number of query IDs should match current subgroup size " + m);
                     }
                 }
             }
@@ -1598,8 +1598,8 @@ public class IRTreeRefactorTest {
         assertEquals(originalResults.size(), refactoredResults.size(),
                     "Both implementations should return same results with ArrayListInvertedFileIndex");
 
-        Set<Integer> originalIds = originalResults.stream().map(r -> r.id).collect(Collectors.toSet());
-        Set<Integer> refactoredIds = refactoredResults.stream().map(r -> r.id).collect(Collectors.toSet());
+        Set<Integer> originalIds = originalResults.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
+        Set<Integer> refactoredIds = refactoredResults.stream().map(SKNNQuery.Result::getId).collect(Collectors.toSet());
 
         assertEquals(originalIds, refactoredIds,
                     "Document IDs should be identical with ArrayListInvertedFileIndex");
