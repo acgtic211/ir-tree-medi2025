@@ -39,6 +39,8 @@ public class QueryStats {
 
     public List<QueryStatsData> textualSimilarity;
 
+    public List<QueryStatsData> combinedST;
+
     public QueryStats(String queryName) {
         this.queryName = queryName;
 
@@ -52,6 +54,7 @@ public class QueryStats {
         radii = new ArrayList<>();
         spatialDistance = new ArrayList<>();
         textualSimilarity = new ArrayList<>();
+        combinedST = new ArrayList<>();
     }
 
 //    public QueryStats() {
