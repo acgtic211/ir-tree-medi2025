@@ -646,8 +646,11 @@ public class QueryLogic {
                 // Recursive with no threshold adjustment
                 //List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryRecursive(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, ThresholdPolicy.STRICT, JoinStrategy.DEFAULT, SimilarityType.WEIGHTED_JACCARD);
 
-                // Recursive with plain sweep and no threshold adjustment
-                List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryRecursive(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, ThresholdPolicy.STRICT, JoinStrategy.PLANE_SWEEP, SimilarityType.WEIGHTED_JACCARD);
+                // Best first with plain sweep and Strict thresholds
+                List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryBestFirst(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, ThresholdPolicy.STRICT, JoinStrategy.DEFAULT, SimilarityType.WEIGHTED_JACCARD);
+
+                // Recursive with plain sweep and Strict thresholds
+                //List<SKJoinQuery.Result> resultsRPS = tree.selfJoinSKQueryRecursive(IndexLogic.textualIndex, q, spatialDistance, textualSimilarity, ThresholdPolicy.STRICT, JoinStrategy.PLANE_SWEEP, SimilarityType.WEIGHTED_JACCARD);
                 logger.info("Join query: {} results (RPS)", resultsRPS.size());
                 //logger.info("Join query: {} with {} results (RPS)", q, resultsRPS.size());
 

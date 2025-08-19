@@ -16,7 +16,7 @@ import org.ual.spatialindex.storage.AbstractDocumentStore;
 import org.ual.spatialindex.storage.HashMapDocumentStore;
 import org.ual.spatialindex.storage.TreeMapDocumentStore;
 
-import java.util.HashMap;
+import java.util.*;
 
 public class IndexLogic {
     static AbstractDocumentStore keywordsWeightStorage;
@@ -24,25 +24,29 @@ public class IndexLogic {
     static IDocumentIndex textualIndex;
     static HashMap<Integer, Integer> clusterTree;
     DatasetParameters datasetParameters;
+    double datasetUsagePercentage;
 
     StatisticsLogic statisticsLogic;
 
     private static final Logger logger = LogManager.getLogger(IndexLogic.class);
 
-    public IndexLogic(StatisticsLogic statisticsLogic, DatasetParameters datasetParameters) {
+    public IndexLogic(StatisticsLogic statisticsLogic, DatasetParameters datasetParameters, double datasetUsagePercentage) {
         this.datasetParameters = datasetParameters;
         this.statisticsLogic = statisticsLogic;
+        this.datasetUsagePercentage = datasetUsagePercentage;
     }
 
     //==============================================================================================================================
     //============================================ Document Store Builders ================================================
     //==============================================================================================================================
 
+    // TODO Clean up this method
     public void createHashMapDS(float smoothingFactor) {
         keywordsWeightStorage = new HashMapDocumentStore();
         logger.info("Computing Term Weights in Memory using HashMap");
         //WeightCompute.ComputeTermWeights(datasetParameters.keywordFile, keywordsWeightStorage, smoothingFactor);
-        WeightCompute.ComputeTF_IDFWeights(datasetParameters.keywordFile, keywordsWeightStorage, 0.0);
+        //WeightCompute.ComputeTF_IDFWeights(datasetParameters.keywordFile, keywordsWeightStorage, 0.0);
+        WeightCompute.ComputeTF_IDFWeights(datasetParameters.keywordFile, keywordsWeightStorage, 0.0, datasetUsagePercentage);
         logger.info("{} Keywords computed.", keywordsWeightStorage.getSize());
     }
 
@@ -96,10 +100,16 @@ public class IndexLogic {
     //==============================================================================================================================
     
 
+//    public void createIRtreeNEW(int fanout, float fillFactor, int dimension, int rtreeVariant, int nearMinimumOverlapFactor) {
+//        logger.info("Creating IR-Tree");
+//        //spatialIndex = BuildSpatialIndices.buildIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, keywordsWeightStorage, textualIndex);
+//        spatialIndex = BuildSpatialIndices.buildRefactorIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, keywordsWeightStorage, textualIndex);
+//        logger.info("Done");
+//    }
+
     public void createIRtreeNEW(int fanout, float fillFactor, int dimension, int rtreeVariant, int nearMinimumOverlapFactor) {
-        logger.info("Creating IR-Tree");
-        //spatialIndex = BuildSpatialIndices.buildIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, keywordsWeightStorage, textualIndex);
-        spatialIndex = BuildSpatialIndices.buildRefactorIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, keywordsWeightStorage, textualIndex);
+        logger.info("Creating IR-Tree with {}% of dataset", datasetUsagePercentage * 100);
+        spatialIndex = BuildSpatialIndices.buildRefactorIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, keywordsWeightStorage, textualIndex, datasetUsagePercentage);
         logger.info("Done");
     }
 
@@ -139,4 +149,17 @@ public class IndexLogic {
         //spatialIndex = BuildSpatialIndices.buildCDIRTree(datasetParameters, fanout, fillFactor, dimension, rtreeVariant, nearMinimumOverlapFactor, maxWord, betaArea, numClusters, clusterTree, keywordsWeightStorage, textualIndex);
         logger.info("Done");
     }
+
+    //================================================================
+    //==================== Helper Methods ============================
+    //================================================================
+
+//    public static List<String> filterDataByPercentage(List<String> allData, double percentage) {
+//        if (percentage >= 1.0) return allData;
+//
+//        int targetSize = (int) (allData.size() * percentage);
+//        List<String> shuffled = new ArrayList<>(allData);
+//        Collections.shuffle(shuffled, new Random(42)); // Use fixed seed for reproducibility
+//        return shuffled.subList(0, targetSize);
+//    }
 }

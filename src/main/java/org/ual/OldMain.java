@@ -157,7 +157,10 @@ public class OldMain {
     static float spatialDistanceDefault = 0.01f;
     //static float spatialDistanceDefault = 0.01f;
     static float[] textualSimilarity = {0.1f, 0.3f, 0.5f, 0.7f, 0.9f};//{0.1f, 0.3f, 0.5f, 0.7f, 0.9f};
-    static float textualSimilarityDefault = 0.5f; //0.5f
+    static float textualSimilarityDefault = 0.3f; //0.5f
+
+    // TODO NEW variables
+    static double datasetUsagePercentage = 1.0; // Use 100% by default
 
     static ResultQueryTotal globalQueryResults;
 
@@ -184,11 +187,14 @@ public class OldMain {
         // Select Dataset
         chooseDataSetMenu();
 
+        // Select Dataset Usage Percentage
+        chooseDatasetPercentageMenu();
+
         // Init Statistics Logic
         StatisticsLogic statisticsLogic = new StatisticsLogic(metricsDirectoryPath);
 
         // Init Index Logic
-        IndexLogic indexLogic = new IndexLogic(statisticsLogic, parameters);
+        IndexLogic indexLogic = new IndexLogic(statisticsLogic, parameters, datasetUsagePercentage);
 
         // Select Document Index Structure Type & Compute weights and store in memory
         chooseDocumentDataStructureMenu();
@@ -449,6 +455,37 @@ public class OldMain {
         }
 
         logger.info("Dataset selected: {}", dataset.toString());
+    }
+
+    // Add this method to choose percentage
+    public static void chooseDatasetPercentageMenu() {
+        System.out.println("\nChoose dataset usage percentage:");
+        System.out.println("\n[WIP] ONLY FOR THE IR-tree:");
+        System.out.println("-------------------------\n");
+        System.out.println("\t1 - 10%");
+        System.out.println("\t2 - 25%");
+        System.out.println("\t3 - 50%");
+        System.out.println("\t4 - 75%");
+        System.out.println("\t5 - 100% (Full dataset)");
+        System.out.println("\t");
+        System.out.println("\t0 - Quit");
+        System.out.println("-------------------------\n");
+
+        Scanner input = new Scanner(System.in);
+        int selection = input.nextInt();
+
+        switch (selection) {
+            case 1: datasetUsagePercentage = 0.1; break;
+            case 2: datasetUsagePercentage = 0.25; break;
+            case 3: datasetUsagePercentage = 0.5; break;
+            case 4: datasetUsagePercentage = 0.75; break;
+            case 5: datasetUsagePercentage = 1.0; break;
+            default:
+                logger.error("Wrong percentage selected. Exiting...");
+                System.exit(0);
+        }
+
+        logger.info("Dataset usage percentage selected: {}%", datasetUsagePercentage * 100);
     }
 
 

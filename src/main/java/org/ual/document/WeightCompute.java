@@ -409,6 +409,113 @@ public class WeightCompute {
     }
 
 
+    // TODO Testing
+    public static void ComputeTermWeights(String wordsFile, IStore weightList, double smoothingFactor, double datasetUsagePercentage) {
+        // Store document lines and term frequencies
+        List<String[]> documentLines = new ArrayList<>();
+        Map<String, Integer> globalTermFrequency = new HashMap<>();
+        Set<Integer> ids = new HashSet<>();
+
+        long initMem = StatisticsLogic.getClearedMem();
+        long startTime = System.currentTimeMillis();
+
+        int totalTermCount = 0;
+        int targetLineCount = Integer.MAX_VALUE;
+
+        // Count total lines if using percentage
+        if (datasetUsagePercentage < 1.0) {
+            try (LineNumberReader countReader = new LineNumberReader(new FileReader(wordsFile))) {
+                while (countReader.readLine() != null) {
+                    // Just count lines
+                }
+                int totalLines = countReader.getLineNumber();
+                targetLineCount = (int) Math.ceil(totalLines * datasetUsagePercentage);
+                logger.info("Using {}% of dataset: {} out of {} lines",
+                        datasetUsagePercentage * 100, targetLineCount, totalLines);
+            } catch (Exception e) {
+                logger.error("Error counting lines in file: {}", e.getMessage(), e);
+                return;
+            }
+        }
+
+        // Read only target number of lines
+        try (LineNumberReader lr = new LineNumberReader(new FileReader(wordsFile))) {
+            String line;
+            int linesRead = 0;
+
+            while ((line = lr.readLine()) != null && linesRead < targetLineCount) {
+                String[] terms = line.split(",");
+                int id = Integer.parseInt(terms[0]);
+                if (!ids.add(id)) {
+                    continue; // Skip duplicate IDs
+                }
+                documentLines.add(terms);
+                linesRead++;
+
+                for (int i = 1; i < terms.length; i++) {
+                    totalTermCount++;
+                    globalTermFrequency.merge(terms[i], 1, Integer::sum);
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Error while reading weight file: {}", e.getMessage(), e);
+            return;
+        }
+
+        // Calculate weights for each document
+        for (String[] terms : documentLines) {
+            String documentId = terms[0];
+            int documentLength = terms.length - 1;
+            if (documentLength == 0) {
+                logger.warn("Document with ID {} is empty, skipping.", documentId);
+                continue;
+            }
+
+            Map<String, Integer> localTermFrequency = new HashMap<>();
+            for (int i = 1; i < terms.length; i++) {
+                localTermFrequency.merge(terms[i], 1, Integer::sum);
+            }
+
+            List<WeightEntry> documentWeights = new ArrayList<>(localTermFrequency.size());
+            StringBuilder debugInfo = logger.isDebugEnabled() ? new StringBuilder() : null;
+
+            for (Map.Entry<String, Integer> entry : localTermFrequency.entrySet()) {
+                String term = entry.getKey();
+                int termFreqInDocument = entry.getValue();
+                int termFreqGlobal = globalTermFrequency.get(term);
+
+                double weight = (1 - smoothingFactor) * ((double) termFreqInDocument / documentLength)
+                        + smoothingFactor * ((double) termFreqGlobal / totalTermCount);
+                weight = Math.pow(weight, termFreqInDocument);
+
+                int termId = Integer.parseInt(term);
+                documentWeights.add(new WeightEntry(termId, weight));
+
+                if (debugInfo != null) {
+                    debugInfo.append(term).append(" ").append(weight).append(",");
+                }
+            }
+
+            if (debugInfo != null && debugInfo.length() > 0) {
+                debugInfo.setLength(debugInfo.length() - 1);
+                logger.debug("WordID: {}, Weight: {}", documentId, debugInfo);
+            }
+
+            weightList.write(new Weight(Integer.parseInt(documentId), new ArrayList<>(documentWeights)));
+        }
+
+        long stopTime = System.currentTimeMillis();
+        long endMem = StatisticsLogic.getMemUsed();
+        StatisticsLogic.weightIndexPeakMemUsed = (endMem - initMem);
+        StatisticsLogic.weightIndexMemUsed = (StatisticsLogic.getClearedMem() - initMem);
+        StatisticsLogic.weightIndexBuildTime = (stopTime - startTime);
+
+        logger.info("Weight processing done in: {} ms", StatisticsLogic.weightIndexBuildTime);
+        logger.info("Weights peak memory usage: {} Megabytes", (StatisticsLogic.weightIndexPeakMemUsed / 1024) / 1024);
+        logger.info("Weights clean memory usage: {} Megabytes", (StatisticsLogic.weightIndexMemUsed / 1024) / 1024);
+    }
+
+
    /**
      * Calculates weights for a collection of textual objects where each object is represented as:
      * <docID, [termID₁, termID₂, ..., termIDₙ]>
@@ -535,6 +642,151 @@ public class WeightCompute {
                 }
                 documentLines.add(terms);
                 totalDocumentCount++;
+
+                // Track unique terms in this document for DF calculation
+                Set<String> uniqueTermsInDoc = new HashSet<>();
+                for (int i = 1; i < terms.length; i++) {
+                    globalTermFrequency.merge(terms[i], 1, Integer::sum);
+                    uniqueTermsInDoc.add(terms[i]);
+                }
+
+                // Update document frequency for each unique term in this document
+                for (String term : uniqueTermsInDoc) {
+                    documentFrequency.merge(term, 1, Integer::sum);
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Error while reading weight file: {}", e.getMessage(), e);
+            return;
+        }
+
+        // Calculate TF-IDF weights for each document
+        for (String[] terms : documentLines) {
+            String documentId = terms[0];
+            int documentLength = terms.length - 1;
+            if (documentLength == 0) {
+                logger.warn("Document with ID {} is empty, skipping.", documentId);
+                continue;
+            }
+
+            Map<String, Integer> localTermFrequency = new HashMap<>();
+            for (int i = 1; i < terms.length; i++) {
+                localTermFrequency.merge(terms[i], 1, Integer::sum);
+            }
+
+            List<WeightEntry> documentWeights = new ArrayList<>(localTermFrequency.size());
+            StringBuilder debugInfo = logger.isDebugEnabled() ? new StringBuilder() : null;
+
+            for (Map.Entry<String, Integer> entry : localTermFrequency.entrySet()) {
+                String term = entry.getKey();
+                int termFreqInDocument = entry.getValue();
+                int docFreq = documentFrequency.get(term);
+
+                // Use normalized TF that's more suitable for weighted Jaccard
+                double tf = 0.1 + 0.9 * ((double) termFreqInDocument /
+                        Collections.max(localTermFrequency.values()));
+
+                // Use smoother IDF that doesn't penalize common terms too heavily
+                double idf = 1.0 + Math.log((double) totalDocumentCount / docFreq);
+
+                // Calculate base TF-IDF weight
+                double tfidfWeight = tf * idf;
+
+                // Apply additional boosting for frequent terms in document
+                double frequencyBoost = 1.0 + Math.log(1.0 + termFreqInDocument);
+                tfidfWeight *= frequencyBoost;
+
+                // Apply smoothing factor if specified
+                if (smoothingFactor > 0) {
+                    int termFreqGlobal = globalTermFrequency.get(term);
+                    double globalWeight = (double) termFreqGlobal / (totalDocumentCount * documentLength);
+                    tfidfWeight = (1 - smoothingFactor) * tfidfWeight + smoothingFactor * globalWeight;
+                }
+
+                int termId = Integer.parseInt(term);
+                documentWeights.add(new WeightEntry(termId, tfidfWeight));
+
+                if (debugInfo != null) {
+                    debugInfo.append(term).append(" ").append(tfidfWeight).append(",");
+                }
+            }
+
+            if (debugInfo != null && debugInfo.length() > 0) {
+                debugInfo.setLength(debugInfo.length() - 1);
+                logger.debug("WordID: {}, TF-IDF Weights: {}", documentId, debugInfo);
+            }
+
+            // Use square root normalization to preserve relative differences while boosting smaller values
+            if (!documentWeights.isEmpty()) {
+                double maxWeight = documentWeights.stream().mapToDouble(w -> w.weight).max().orElse(1.0);
+
+                for (WeightEntry weightEntry : documentWeights) {
+                    // Square root normalization followed by scaling to [0.1, 1.0]
+                    double normalizedWeight = Math.sqrt(weightEntry.weight / maxWeight);
+                    weightEntry.weight = 0.1 + 0.9 * normalizedWeight;
+                }
+            }
+
+            weightList.write(new Weight(Integer.parseInt(documentId), new ArrayList<>(documentWeights)));
+        }
+
+        long stopTime = System.currentTimeMillis();
+        long endMem = StatisticsLogic.getMemUsed();
+        StatisticsLogic.weightIndexPeakMemUsed = (endMem - initMem);
+        StatisticsLogic.weightIndexMemUsed = (StatisticsLogic.getClearedMem() - initMem);
+        StatisticsLogic.weightIndexBuildTime = (stopTime - startTime);
+
+        logger.info("TF-IDF weight processing done in: {} ms", StatisticsLogic.weightIndexBuildTime);
+        logger.info("TF-IDF weights peak memory usage: {} Megabytes", (StatisticsLogic.weightIndexPeakMemUsed / 1024) / 1024);
+        logger.info("TF-IDF weights clean memory usage: {} Megabytes", (StatisticsLogic.weightIndexMemUsed / 1024) / 1024);
+    }
+
+    // TODO TESTING: dataset usage
+    public static void ComputeTF_IDFWeights(String wordsFile, IStore weightList, double smoothingFactor, double datasetUsagePercentage) {
+        // Store document lines and term frequencies
+        List<String[]> documentLines = new ArrayList<>();
+        Map<String, Integer> globalTermFrequency = new HashMap<>();
+        Map<String, Integer> documentFrequency = new HashMap<>();
+        // DF: number of documents containing each term
+        Set<Integer> ids = new HashSet<>();
+
+
+        long initMem = StatisticsLogic.getClearedMem();
+        long startTime = System.currentTimeMillis();
+
+        int totalDocumentCount = 0;
+        int targetLineCount = Integer.MAX_VALUE;
+
+        // First pass: count total lines to calculate target
+        if (datasetUsagePercentage < 1.0) {
+            try (LineNumberReader countReader = new LineNumberReader(new FileReader(wordsFile))) {
+                while (countReader.readLine() != null) {
+                    // Just count lines
+                }
+                int totalLines = countReader.getLineNumber();
+                targetLineCount = (int) Math.ceil(totalLines * datasetUsagePercentage);
+                logger.info("Using {}% of dataset: {} out of {} lines",
+                        datasetUsagePercentage * 100, targetLineCount, totalLines);
+            } catch (Exception e) {
+                logger.error("Error counting lines in file: {}", e.getMessage(), e);
+                return;
+            }
+        }
+
+        // Second pass: read only the target number of lines
+        try (LineNumberReader lr = new LineNumberReader(new FileReader(wordsFile))) {
+            String line;
+            int linesRead = 0;
+
+            while ((line = lr.readLine()) != null && linesRead < targetLineCount) {
+                String[] terms = line.split(",");
+                int id = Integer.parseInt(terms[0]);
+                if (!ids.add(id)) {
+                    continue; // Skip duplicate IDs
+                }
+                documentLines.add(terms);
+                totalDocumentCount++;
+                linesRead++;
 
                 // Track unique terms in this document for DF calculation
                 Set<String> uniqueTermsInDoc = new HashSet<>();

@@ -293,6 +293,60 @@ public class BuildSpatialIndices {
     }
 
 
+    public static ISpatialIndex buildRefactorIRTree(DatasetParameters datasetParameters, int fanout, float fillFactor,
+                                                    int dimension, int treeVariant, int nearMinimumOverlapFactor, AbstractDocumentStore dms,
+                                                    IDocumentIndex invertedFile, double datasetUsagePercentage) {
+        IRTree IRTree;
+        try (LineNumberReader locationReader = new LineNumberReader((new FileReader(datasetParameters.locationFile)))) {
+            // Initialize common RTree properties
+            PropertySet propertySet = createRTreeProperties(fillFactor, fanout, dimension, treeVariant, nearMinimumOverlapFactor);
+
+            // Create storage manager and initialize the tree
+            IStorageManager storageManager = new NodeStorageManager();
+            IRTree = new IRTree(propertySet, storageManager, datasetParameters);
+
+            // Start performance monitoring
+            StatisticsLogic.startMemoryMonitoring();
+            long initMem = StatisticsLogic.getClearedMem();
+            long startTime = System.currentTimeMillis();
+
+            // Process data points
+            int count = processDataPoints(locationReader, IRTree, false, datasetUsagePercentage, datasetParameters.locationFile);
+
+            // Collect and log performance metrics
+            collectSpatialComponentMetrics(initMem, startTime);
+            logSpatialComponentStatistics(IRTree, count, SpatialIndex.getTreeVariantString(treeVariant));
+
+            // Validate tree structure
+            validateTree(IRTree, propertySet);
+
+        } catch (IOException e) {
+            logger.error("Fail to operate with file: ", e);
+            throw new RuntimeException(e);
+        }
+
+        // Build the textual component (inverted file)
+        long initMem = StatisticsLogic.getClearedMem();
+        long startTime = System.currentTimeMillis();
+        StatisticsLogic.startMemoryMonitoring();
+
+        // Build the inverted file
+        ArrayList<WeightEntry> invertedIndex = IRTree.createIRTree(dms, invertedFile);
+
+        // Collect and log performance metrics for IR-Tree
+        collectTextualComponentMetrics(initMem, startTime);
+        logTextualComponentStatistics("IR");
+
+        // Final validation
+        boolean ret = IRTree.isIndexValid();
+        if (!ret) {
+            logger.error("Structure is INVALID!");
+        }
+
+        return IRTree;
+    }
+
+
     /**
      * Builds an IR-Tree using bulk loading, which provides better performance for large datasets.
      * This method first constructs the spatial component using bulk loading and then builds the text component.
@@ -688,6 +742,88 @@ public class BuildSpatialIndices {
         return count;
     }
 
+    // TODO Testing with datasetUsagePercentage
+    private static int processDataPoints(LineNumberReader reader, ISpatialIndex tree, boolean loadDocuments, double datasetUsagePercentage, String locationsFilePath) throws IOException {
+        int count = 0;
+        int targetLineCount = Integer.MAX_VALUE;
+
+        // Calculate target line count if using percentage
+        if (datasetUsagePercentage < 1.0) {
+            try (LineNumberReader countReader = new LineNumberReader(new FileReader(locationsFilePath))) {
+                // Note: You'll need to pass the file path instead of using the reader
+                while (countReader.readLine() != null) {
+                    // Just count lines
+                }
+                int totalLines = countReader.getLineNumber();
+                targetLineCount = (int) Math.ceil(totalLines * datasetUsagePercentage);
+                logger.info("Using {}% of spatial dataset: {} out of {} lines",
+                        datasetUsagePercentage * 100, targetLineCount, totalLines);
+            } catch (Exception e) {
+                logger.error("Error counting lines in location file", e);
+                return 0;
+            }
+        }
+
+
+        String line;
+        String[] temp;
+        Set<Integer> ids = new HashSet<>();
+        long lastCallTime = System.currentTimeMillis();
+        long maxTimeBetweenCalls = 0;
+        int linesRead = 0;
+
+        while ((line = reader.readLine()) != null && linesRead < targetLineCount) {
+            temp = line.split(",");
+            if (temp.length < 3) {
+                logger.warn("Skipping invalid line: {}", line);
+                continue;
+            }
+
+            int id = Integer.parseInt(temp[0]);
+            double x1 = Double.parseDouble(temp[1]);
+            double y1 = Double.parseDouble(temp[2]);
+
+            if (!ids.add(id)) {
+                continue; // Skip duplicate IDs
+            }
+
+            double[] f1 = {x1, y1};
+            double[] f2 = {x1, y1};
+            Region region = new Region(f1, f2);
+
+            // Track insertion time
+            long currentCallTime = System.currentTimeMillis();
+            long timeBetweenCalls = currentCallTime - lastCallTime;
+            maxTimeBetweenCalls = Math.max(maxTimeBetweenCalls, timeBetweenCalls);
+            lastCallTime = currentCallTime;
+
+            HashSet<Integer> documents = null;
+            if (loadDocuments) {
+                if (tree instanceof DIRTree) {
+                    documents = ((DIRTree) tree).getDocumentStore().readSet(id);
+                } else if (tree instanceof CDIRTree) {
+                    documents = ((CDIRTree) tree).getDocumentStore().readSet(id);
+                }
+            }
+
+            if (documents != null) {
+                if (tree instanceof DIRTree) {
+                    ((DIRTree) tree).insertData(id, region, documents);
+                } else {
+                    ((CDIRTree) tree).insertData(id, region, documents);
+                }
+            } else {
+                tree.insertData(id, region); // Fallback for other tree types
+            }
+            count++;
+            linesRead++;
+        }
+
+        logger.info("Maximum time between calls: {} ms", maxTimeBetweenCalls);
+        logger.info("Processed {} spatial data points ({}% of dataset)", count, datasetUsagePercentage * 100);
+        return count;
+    }
+
 
     /**
      * Collects performance metrics after spatial component construction
@@ -751,4 +887,6 @@ public class BuildSpatialIndices {
             logger.error("Structure is INVALID!");
         }
     }
+
+
 }
