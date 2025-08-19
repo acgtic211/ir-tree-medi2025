@@ -1096,12 +1096,13 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                                                              ThresholdPolicy thresholdPolicy,
                                                              JoinStrategy joinStrategy, SimilarityType similarityType) {
         // Initialize priority queue for best-first traversal
-        PriorityQueue<NNEntryPair> queue = new PriorityQueue<>(new NNEntryPairComparatorCombinedCost());
+        PriorityQueue<NNEntryPair> queue = new PriorityQueue<>(new NNEntryPairComparatorSpatialFirst());
         queue.add(new NNEntryPair(new RtreeEntry(rootID, false), new RtreeEntry(rootID, false), Double.MIN_VALUE, Double.MAX_VALUE, Double.MIN_VALUE));
 
         // Track results and threshold
         List<SKJoinQuery.Result> results = new ArrayList<>();
         double combinedThreshold = combinedScore(spatialThreshold, textualThreshold);
+        int priorityQueueMaxSize = queue.size();    // Maximum size of the priority queue to control memory usage
 
         // Set for tracking processed pairs to avoid duplicates
         Set<Integer> processedPairs = new HashSet<>();
@@ -1238,9 +1239,9 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                             final double combinedScore = combinedScore(spatialDistance, textualUpperBound);
 
                             // Final combined threshold check
-                            if (combinedScore > combinedThreshold) {
-                                continue;
-                            }
+//                            if (combinedScore > combinedThreshold) {
+//                                continue;
+//                            }
 
                             // Create R-tree entries for the child nodes
                             final RtreeEntry childEntryX = new RtreeEntry(childIdX, isLeafEntry);
@@ -1253,11 +1254,13 @@ public abstract class AbstractIRTree extends RTree implements ISpatioTextualInde
                     }
                 }
             }
+            priorityQueueMaxSize = Math.max(priorityQueueMaxSize, queue.size());
         }
 
         // Sort results by combined score (best first)
         Collections.sort(results);
         logger.debug("[BestFirst] Number of results: {}", results.size());
+        logger.info("[BestFirst] Maximum priority queue size: {}", priorityQueueMaxSize);
         return results;
     }
 
